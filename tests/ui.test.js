@@ -44,7 +44,7 @@ const STORE = 'trainingsapp.v1';
   await go(''); await page.click('.tile-main'); await page.waitForSelector('.ex-card');
   const names = await page.evaluate(() => [...document.querySelectorAll('.ex-card h3, .ss-li-top b')].map(e => e.textContent));
   ok(JSON.stringify(names) === JSON.stringify(['Squats', 'Kreuzheben', 'Latziehen', 'Bankdrücken mit Kurzhanteln', 'Rudern sitzend',
-    'Butterfly mit Kurzhanteln', 'Schulterdrücken', 'Supersatz A', 'Bizepscurls', 'Trizeps am Turm 1', 'Seitheben', 'Vorgebeugtes Seitheben', 'Supersatz B', 'Hammercurls', 'Trizeps am Turm 2', 'Crunches am Kabelzug']), '2 14 Übungen in richtiger Reihenfolge (mit Supersatz-Karten)');
+    'Butterfly mit Kurzhanteln', 'Schulterdrücken', 'Supersatz A', 'Bizepscurls', 'Trizeps am Turm 1', 'Seitheben', 'Crunches am Kabelzug', 'Supersatz B', 'Hammercurls', 'Trizeps am Turm 2', 'Vorgebeugtes Seitheben', 'Seitliche Crunches am Kabel']), '2 15 Übungen in richtiger Reihenfolge (mit Supersatz-Karten)');
   const card = n => page.locator('.ex-card:not(.superset)', { has: page.locator('h3', { hasText: n }) });
   const latLast = await card('Latziehen').locator('.last').innerText();
   ok(/^Letztes Mal \(Startwerte, \d\d\.\d\d\.\): 45 kg × 12 \/ 12 \/ 10$/.test(latLast), '2 „Letztes Mal“ zeigt Startwerte: ' + latLast);
@@ -105,7 +105,7 @@ const STORE = 'trainingsapp.v1';
   ok(await ssA.locator('.round').count() === 2, '10 Supersatz A: 2 Runden');
   ok(await ssA.locator('.round').nth(0).locator('.ss-row').count() === 4 && await ssA.locator('.round').nth(1).locator('.ss-row').count() === 4, '10 je Runde 4 Übungen');
   const order = await ssA.locator('input[data-f=w]').evaluateAll(els => els.map(e => document.querySelector(`[data-card]`) && e.closest('.ss-row').querySelector('.ss-name').textContent + e.dataset.set));
-  ok(order.join(',') === 'Bizepscurls0,Trizeps am Turm 10,Seitheben0,Vorgebeugtes Seitheben0,Bizepscurls1,Trizeps am Turm 11,Seitheben1,Vorgebeugtes Seitheben1', '10 Felder in Rundenreihenfolge: ' + order.join(','));
+  ok(order.join(',') === 'Bizepscurls0,Trizeps am Turm 10,Seitheben0,Crunches am Kabelzug0,Bizepscurls1,Trizeps am Turm 11,Seitheben1,Crunches am Kabelzug1', '10 Felder in Rundenreihenfolge: ' + order.join(','));
   ok((await ssA.locator('.ss-row').first().locator('.prev-btn').innerText()).startsWith('12 × 13'), '10 Werte vom letzten Mal neben dem Feldpaar');
   const ssIn = (k, f) => ssA.locator(`input[data-f=${f}]`).nth(k);
   await page.locator('#rest [data-rest="stop"]').click().catch(() => {});
@@ -123,7 +123,7 @@ const STORE = 'trainingsapp.v1';
   const ssB = page.locator('.superset', { has: page.locator('h3', { hasText: 'Supersatz B' }) });
   await ssB.locator('[data-act=take-group]').click();
   ok(await ssB.locator('input[data-f=w]').first().inputValue() === '12,5', '10 „Wie letztes Mal“ befüllt ganzen Supersatz (12,5)');
-  await ssB.locator('input[data-f=r]').nth(3).fill('13'); // Hammercurls R2: 13 statt 12 (R1: Hammer, Turm 2, Crunches)
+  await ssB.locator('input[data-f=r]').nth(4).fill('13'); // Hammercurls R2: 13 statt 12 (R1: Hammer, Turm 2, vorgebeugt, seitliche Crunches)
   await shot(page, '2-supersatz-vor-reload');
   // Supersatz: Smileys pro Übung erst nach der letzten Runde
   ok(await ssB.locator('.feel-ss-row').count() === 2, 'Supersatz B: Smileys für die zwei fertigen Übungen');
@@ -272,7 +272,7 @@ const STORE = 'trainingsapp.v1';
   ok(await page.locator('.plan-group').count() === 2, 'Supersatz wieder gebildet');
   await page.locator('.plan-group').first().locator('.plan-ex').nth(0).locator('[data-act=move-in][data-d="1"]').click();
   const p = (await store()).plans[0];
-  ok(p.exercises.slice(7).map(e => e.name + (e.group || '')).join(',') === 'Trizeps am Turm 1A,BizepscurlsA,SeithebenA,Vorgebeugtes SeithebenA,HammercurlsB,Trizeps am Turm 2B,Crunches am Kabelzug', 'Reihenfolge im Supersatz geändert');
+  ok(p.exercises.slice(7).map(e => e.name + (e.group || '')).join(',') === 'Trizeps am Turm 1A,BizepscurlsA,SeithebenA,Crunches am KabelzugA,HammercurlsB,Trizeps am Turm 2B,Vorgebeugtes Seitheben,Seitliche Crunches am Kabel', 'Reihenfolge im Supersatz geändert');
   // Umbenennen mit Rückfrage: Verlauf weiterführen (Dialog wird im Test bestätigt)
   await page.locator('.plan-ex a', { hasText: 'Latziehen' }).click(); await page.waitForSelector('[data-slot=name]');
   await page.locator('[data-slot=name]').focus();
@@ -417,7 +417,7 @@ const STORE = 'trainingsapp.v1';
   await p2.evaluate(([k, d]) => localStorage.setItem(k, JSON.stringify(d)), [STORE, v1]);
   await p2.reload(); await p2.waitForSelector('.tile');
   const d2 = await p2.evaluate(k => JSON.parse(localStorage.getItem(k)), STORE);
-  ok(err2 === 0 && d2.version === 14 && d2.sessions.some(s => s.id === 'old1'), '8 Version-1-Daten laden ohne Fehler, alte Trainings erhalten');
+  ok(err2 === 0 && d2.version === 15 && d2.sessions.some(s => s.id === 'old1'), '8 Version-1-Daten laden ohne Fehler, alte Trainings erhalten');
   await p2.goto(URL + '#/fortschritt'); await p2.waitForSelector('.prow');
   ok(await p2.locator('h2', { hasText: 'Weitere Übungen' }).count() === 1, '8 Alte Übungen bleiben als „Weitere Übungen“ erreichbar');
   await p2.goto(URL + '#/fortschritt/uebung/latziehen'); await p2.waitForSelector('.hist');

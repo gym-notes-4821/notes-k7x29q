@@ -63,10 +63,11 @@ const START_VALUES = [
   ['Bizepscurls', 12, [13, 13], 'A', true, 0, 'gk-8'],
   ['Trizeps am Turm 1', 18, [13, 13], 'A', false, 0, 'gk-9'],
   ['Seitheben', 5, [13, 13], 'A', true, 0, 'gk-10'],
-  ['Vorgebeugtes Seitheben', null, [], 'A', true, 2, 'gk-14'], // hintere Schulter, noch ohne Startwerte
+  ['Crunches am Kabelzug', null, [], 'A', false, 2, 'gk-13'], // noch ohne Startwerte
   ['Hammercurls', 12.5, [13, 12], 'B', true, 0, 'gk-11'],
   ['Trizeps am Turm 2', 18, [13, 10], 'B', false, 0, 'gk-12'],
-  ['Crunches am Kabelzug', null, [], 'B', false, 2, 'gk-13'], // noch ohne Startwerte
+  ['Vorgebeugtes Seitheben', null, [], 'B', true, 2, 'gk-14'], // hintere Schulter, noch ohne Startwerte
+  ['Seitliche Crunches am Kabel', 20, [], 'B', false, 2, 'gk-15'], // seitlicher Bauch, Orientierung 20 kg
 ];
 function mkPlanEx(name, sets, guide, opts = {}) {
   return { id: opts.id || uid(), name, sets, guide: guide ?? null, perDumbbell: !!opts.perDumbbell, group: opts.group || null,
@@ -210,7 +211,7 @@ function renameInStartPlan(d, oldName, newName) {
   }
 }
 const validDb = d => !!d && Array.isArray(d.plans) && Array.isArray(d.sessions);
-const DATA_VERSION = 14;
+const DATA_VERSION = 15;
 /** Bringt Daten beliebiger älterer Version auf die aktuelle Version. Selbst eingetragene Trainings bleiben unverändert. */
 function migrate(input) {
   if (!validDb(input)) throw new Error('Ungültiges Datenformat');
@@ -380,6 +381,33 @@ function migrate(input) {
       if (e.repMin == null || e.repMax == null) { const [lo, hi] = defaultReps(e.name); e.repMin = e.repMin ?? lo; e.repMax = e.repMax ?? hi; }
     }
     d.version = 14;
+  }
+  if (d.version < 15) {
+    // Version 15: Supersätze neu – A: Bizepscurls, Trizeps 1, Seitheben, Crunches · B: Hammercurls, Trizeps 2, vorgebeugtes Seitheben, seitliche Crunches (neu)
+    addToStartPlan(d, mkPlanEx('Seitliche Crunches am Kabel', 2, 20, { id: 'gk-15' }), 'crunches am kabelzug');
+    const A = ['bizepscurls', 'trizeps am turm 1', 'seitheben', 'crunches am kabelzug'];
+    const B = ['hammercurls', 'trizeps am turm 2', 'vorgebeugtes seitheben', 'seitliche crunches am kabel'];
+    const regroup = (list, keyOf) => {
+      const pos = (x, arr) => arr.findIndex(k => sameKeyIn(d, keyOf(x), k));
+      const inA = list.filter(x => pos(x, A) >= 0).sort((a, b) => pos(a, A) - pos(b, A));
+      const inB = list.filter(x => pos(x, B) >= 0).sort((a, b) => pos(a, B) - pos(b, B));
+      if (inA.length < 2 || inB.length < 2) return list; // Plan wurde stark umgebaut – nicht anfassen
+      inA.forEach(x => { x.group = 'A'; }); inB.forEach(x => { x.group = 'B'; });
+      const rest = list.filter(x => !inA.includes(x) && !inB.includes(x));
+      return rest.concat(inA, inB);
+    };
+    const plan = d.plans.find(p => p.id === START_PLAN_ID);
+    if (plan) {
+      plan.exercises = regroup(plan.exercises, e => normKey(e.name));
+      normalizeGroups(plan); unifyGroupRest(plan.exercises);
+      for (const s of d.sessions) {
+        if (s.status !== 'active' || s.planId !== START_PLAN_ID) continue;
+        const wasUntouched = s.prefill && isUntouched(s);
+        s.exercises = regroup(s.exercises, e => e.key);
+        if (wasUntouched) s.prefill = weightSignature(s);
+      }
+    }
+    d.version = 15;
   }
   if (!d.plans.some(p => p.id === d.activePlanId)) d.activePlanId = d.plans[0] ? d.plans[0].id : null;
   return d;
@@ -969,6 +997,7 @@ const ALTERNATIVES = [
   [/hammer/, [['Hammercurls am Kabel mit Seil', 'gleichmäßige Spannung', false], ['Cross-Body-Curls', 'anderer Winkel für den Oberarmmuskel', true]]],
   [/trizeps|triceps|push.?down|french|skull/, [['Überkopf-Trizepsdrücken am Kabel', 'dehnt den langen Trizepskopf', false], ['French Press mit SZ-Stange', 'viel Gewicht möglich', false], ['Dips', 'Grundübung mit Körpergewicht', false]]],
   [/curl|bizeps/, [['Schrägbank-Curls', 'mehr Dehnung im Bizeps', true], ['Kabel-Curls', 'Spannung über den ganzen Weg', false], ['SZ-Curls an der Scott-Bank', 'kein Schwung, isoliert', false]]],
+  [/seitlich|seitbeug|side ?bend|holzhack|woodchop|oblique/, [['Holzhacker am Kabel', 'Rotation, ganzer seitlicher Bauch', false], ['Seitbeugen mit Kurzhantel', 'einfach, gut zu steigern', true], ['Pallof Press', 'Anti-Rotation, schont den Rücken', false]]],
   [/crunch|bauch|beinheben/, [['Beinheben liegend', 'unterer Bauch, ohne Griffkraft', false], ['Ab-Roller', 'sehr intensiv für den ganzen Rumpf', false], ['Crunch-Maschine', 'leicht zu steigern', false]]],
 ];
 function alternativesFor(name) {
@@ -1134,6 +1163,7 @@ const MUSCLES = [
  * Erkennung über Stichworte im Namen; die erste passende Regel gilt (Reihenfolge ist wichtig).
  */
 const EXERCISE_MUSCLES = [
+  [/seitlich|seitbeug|side ?bend|holzhack|woodchop|oblique|pallof/, { obliques: 1, abs: 0.5 }],
   [/crunch|bauch|sit.?up|plank|beinheben|ab.?roll/, { abs: 1, obliques: 0.25 }],
   [/kreuzheben|deadlift/, { hamstrings: 1, glutes: 1, lowerback: 1, quads: 0.5, traps: 0.5, upperback: 0.5, forearms: 0.5, lats: 0.25, abs: 0.25 }],
   [/squat|kniebeuge|hackenschmidt/, { quads: 1, glutes: 1, adductors: 0.5, lowerback: 0.5, hamstrings: 0.25, abs: 0.25, calves: 0.25 }],

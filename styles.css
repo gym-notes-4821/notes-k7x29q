@@ -600,3 +600,7 @@ svg .fline { fill: none; }
 .prof-hint small { display: block; color: var(--muted); font-size: 13px; }
 .prof .field { margin-bottom: 16px; }
 .prof .field:last-child { margin-bottom: 4px; }
+/* Platz für den Profil-Button neben dem Logo */
+.brand { gap: 10px; padding-right: 50px; }
+.brand-dog { width: 86px; }
+.wordmark { font-size: 26px; letter-spacing: .1em; }

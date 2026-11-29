@@ -277,7 +277,16 @@ test('Trainingsstatistik und Kurztexte', () => {
   assert.strictEqual(L.shortDelta(L.analyzeExercise(s, exOf(s, 'Latziehen'))), '+2 Wdh. bei 45 kg');
   assert.ok(L.shortDelta(L.analyzeExercise(s, exOf(s, 'Kreuzheben'))).startsWith('1RM '));
   assert.strictEqual(L.shortDelta(L.analyzeExercise(s, exOf(s, 'Seitheben'))), 'zuletzt übersprungen');
-  assert.strictEqual(L.weekCount(today), 1);
+  assert.strictEqual(L.weekCount(today), 2, 'Startwerte zählen als Training mit');
+  // Woche wie bei dir: Startwerte Dienstag 24.11., Training Donnerstag 26.11., Training Sonntag 29.11.
+  const w = L.freshDb(); L.setDb(w);
+  w.sessions[0].date = '2026-11-24';
+  addTraining(w, '2026-11-26', { 'Latziehen': [[45, 12]] });
+  assert.strictEqual(L.weekCount('2026-11-29'), 2);
+  addTraining(w, '2026-11-29', { 'Latziehen': [[45, 13]] });
+  assert.strictEqual(L.weekCount('2026-11-29'), 3);
+  assert.strictEqual(L.weekCount('2026-11-30'), 0, 'neue Woche ab Montag');
+  L.setDb(db);
 });
 test('Notizen hängen am Übungsnamen und folgen Umbenennungen', () => {
   const db = L.freshDb(); L.setDb(db);

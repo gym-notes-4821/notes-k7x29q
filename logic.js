@@ -685,11 +685,11 @@ function shortDelta(a) {
   if (dr === 0) return `${sg(dw)} kg bei ${p.cur.r} Wdh.`;
   return `${sg(dw)} kg, ${sg(dr)} Wdh.`;
 }
-/** Abgeschlossene Trainings (ohne Startwerte) in der Kalenderwoche (Mo–So) des Datums. */
+/** Abgeschlossene Trainings in der Kalenderwoche (Mo–So) des Datums. Die Startwerte zählen mit – sie stammen aus einem echten Training. */
 function weekCount(refISO = todayISO()) {
   const [y, m, d] = refISO.split('-').map(Number);
   const mon = addDaysISO(refISO, -((new Date(y, m - 1, d).getDay() + 6) % 7)), sun = addDaysISO(mon, 6);
-  return db.sessions.filter(s => s.status === 'done' && s.kind !== 'baseline' && s.date >= mon && s.date <= sun).length;
+  return db.sessions.filter(s => s.status === 'done' && s.date >= mon && s.date <= sun).length;
 }
 /** Notiz je Übung (z. B. Maschineneinstellung) – hängt am Namen, folgt Umbenennungen. */
 const noteFor = key => ((db && db.notes) || {})[canon(key)] || '';

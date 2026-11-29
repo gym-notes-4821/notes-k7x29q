@@ -70,8 +70,43 @@ const START_VALUES = [
 ];
 function mkPlanEx(name, sets, guide, opts = {}) {
   return { id: opts.id || uid(), name, sets, guide: guide ?? null, perDumbbell: !!opts.perDumbbell, group: opts.group || null,
-    rest: opts.rest ?? defaultRest(name) };
+    rest: opts.rest ?? defaultRest(name), repMin: opts.repMin ?? defaultReps(name)[0], repMax: opts.repMax ?? defaultReps(name)[1] };
 }
+/* ---------------- Wiederholungsvorgabe ---------------- */
+/** Vorgaben des Standardplans: schwere Grundübungen 6–10 (saubere Technik, mehr Kraft), sonst wie besprochen. */
+const DEFAULT_REPS = {
+  'squats': [6, 10], 'kreuzheben': [6, 10], 'latziehen': [8, 12], 'bankdrücken mit kurzhanteln': [8, 12], 'rudern sitzend': [8, 12],
+  'butterfly mit kurzhanteln': [10, 15], 'schulterdrücken': [10, 15],
+};
+/** Vorgabe für eine Übung: Standardplan, sonst Grundübungen 8–12 und Isolationsübungen 12–15. */
+function defaultReps(name) {
+  const n = normKey(name);
+  if (DEFAULT_REPS[n]) return DEFAULT_REPS[n];
+  return /squat|kniebeuge|hackenschmidt|kreuzheben|deadlift|beinpresse|bankdrücken|bench|brustpresse|latziehen|latzug|klimmz|rudern|row|schulterdrücken|overhead|military|dips|ausfallschritt|lunge/.test(n) ? [8, 12] : [12, 15];
+}
+const repRange = ex => [ex.repMin ?? defaultReps(ex.name)[0], ex.repMax ?? defaultReps(ex.name)[1]];
+/**
+ * Doppelte Progression: Alle Arbeitssätze am oberen Ende → nächstes Mal mehr Gewicht.
+ * Bester Satz unter dem unteren Ende → Gewicht vermutlich zu schwer.
+ */
+function progression(sets, range) {
+  const work = sets.filter(isWorkSet);
+  if (!work.length) return null;
+  const [lo, hi] = range, topW = Math.max(...work.map(x => x.w)), atTop = work.filter(x => x.w === topW);
+  if (atTop.every(x => x.r >= hi)) return { type: 'up', w: topW };
+  if (Math.max(...work.map(x => x.r)) < lo) return { type: 'down', w: topW };
+  return null;
+}
+/** Vorschlag für heute: höheres Gewicht, wenn beim letzten Mal die Vorgabe ganz erreicht wurde. */
+function suggestIncrease(ex, session) {
+  const prev = previousEntry(ex.key, session);
+  if (!prev) return null;
+  const p = progression(prev.ex.sets, repRange(ex));
+  if (!p || p.type !== 'up') return null;
+  const step = ex.perDumbbell ? 1 : 2.5;
+  return { from: p.w, to: round2(p.w + step), date: prev.session.date };
+}
+
 /* ---------------- Pausen ---------------- */
 /** Empfohlene Pause nach einem Satz in Sekunden: schwere Grundübungen länger, Isolationsübungen kürzer. */
 function defaultRest(name) {
@@ -112,7 +147,7 @@ function defaultPlan() {
 }
 function snapshotEx(pe) {
   return { slotId: pe.id, name: pe.name, key: normKey(pe.name), group: pe.group || null, perDumbbell: !!pe.perDumbbell,
-    guide: pe.guide ?? null, rest: pe.rest ?? defaultRest(pe.name), targetSets: pe.sets, skipped: false, sets: Array.from({ length: pe.sets }, () => ({ w: null, r: null })) };
+    guide: pe.guide ?? null, rest: pe.rest ?? defaultRest(pe.name), repMin: repRange(pe)[0], repMax: repRange(pe)[1], targetSets: pe.sets, skipped: false, sets: Array.from({ length: pe.sets }, () => ({ w: null, r: null })) };
 }
 function newSession(plan, date) {
   return { id: uid(), planId: plan.id, planName: plan.name, date: date || todayISO(), createdAt: Date.now(),
@@ -175,7 +210,7 @@ function renameInStartPlan(d, oldName, newName) {
   }
 }
 const validDb = d => !!d && Array.isArray(d.plans) && Array.isArray(d.sessions);
-const DATA_VERSION = 13;
+const DATA_VERSION = 14;
 /** Bringt Daten beliebiger älterer Version auf die aktuelle Version. Selbst eingetragene Trainings bleiben unverändert. */
 function migrate(input) {
   if (!validDb(input)) throw new Error('Ungültiges Datenformat');
@@ -338,6 +373,13 @@ function migrate(input) {
     d.profile = d.profile || {};
     d.weights = d.weights || [];
     d.version = 13;
+  }
+  if (d.version < 14) {
+    // Version 14: Wiederholungsvorgabe je Übung (repMin/repMax)
+    for (const p of d.plans) for (const e of p.exercises) {
+      if (e.repMin == null || e.repMax == null) { const [lo, hi] = defaultReps(e.name); e.repMin = e.repMin ?? lo; e.repMax = e.repMax ?? hi; }
+    }
+    d.version = 14;
   }
   if (!d.plans.some(p => p.id === d.activePlanId)) d.activePlanId = d.plans[0] ? d.plans[0].id : null;
   return d;
@@ -1017,7 +1059,8 @@ function coachReport(plan, refISO = todayISO()) {
     const f = recentFeels(key).filter(Boolean), nb = f.filter(x => x === 'bad').length, ng = f.filter(x => x === 'good').length;
     const feelTrend = nb > ng ? 'bad' : ng > nb ? 'good' : null;
     const issue = ['stagnant', 'down'].includes(st.state) || (!!fh && fh.type === 'bad');
-    return { name: e.name, id: e.id, key, ...st, feel: fh, feelTrend, issue,
+    const hh = exerciseHistory(key), prog = hh.length ? progression(hh[hh.length - 1].sets, repRange(e)) : null;
+    return { name: e.name, id: e.id, key, ...st, feel: fh, feelTrend, issue, prog, range: repRange(e), perDumbbell: !!e.perDumbbell,
       alternatives: issue ? alternativesFor(e.name) : [], tips: issue ? coachTips(['stagnant', 'down'].includes(st.state) ? st.state : 'down', feelTrend) : [] };
   });
   // Drücken/Ziehen nach Hauptmuskeln
@@ -1145,6 +1188,7 @@ const api = {
   ALTERNATIVES, alternativesFor, exerciseState, coachReport, estimateMinutes, swapExercise, coachTips,
   FEELS, recentFeels, feelHint, dayFeel,
   musclesInSession, recentCheckins, pumpStats, checkinTrend, pumpTip, muscleName,
+  DEFAULT_REPS, defaultReps, repRange, progression, suggestIncrease,
   EXPERIENCE, BODY_TYPES, weeklyCap, currentAge, latestWeight, logWeight, bmi, weightTrend, profileHints,
   PAIN_AREAS, painName, painExercises, painReport, timeOfDay, sessionScore, contextPatterns, patternText, CONTEXT,
   maxCategory, maxRestBefore, MAX_REPS, currentE1, maxTestPlan, maxTestState, newMaxTest, maxTestHistory, maxTestDue, MUSCLES, musclesOf, planMuscleLoad, muscleLevel, prefillWeights, isUntouched,

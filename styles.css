@@ -604,3 +604,26 @@ svg .fline { fill: none; }
 .brand { gap: 10px; padding-right: 50px; }
 .brand-dog { width: 86px; }
 .wordmark { font-size: 26px; letter-spacing: .1em; }
+
+/* ---------------- Wiederholungsvorgabe ---------------- */
+.rep-tag { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 800; color: var(--accent);
+  padding: 2px 8px; border-radius: 99px; background: rgba(57,255,20,.1); white-space: nowrap; }
+.rep-tag .i { width: 13px; height: 13px; }
+.ss-meta { margin: 4px 0 0; }
+.set-row input[data-f="r"]::placeholder { font-size: 17px; }
+.prog { display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 700; margin: 8px 0 0; padding: 8px 10px; border-radius: 10px; }
+.prog .i { width: 18px; height: 18px; flex: none; }
+.prog.up { color: var(--accent); background: rgba(57,255,20,.1); }
+.prog.down { color: var(--down); background: rgba(251,124,44,.1); }
+.feel-ss-row .prog { margin: 0 0 6px; }
+.sug { display: flex; align-items: center; gap: 8px; margin: 8px 0 2px; padding: 8px 10px; border-radius: 12px; background: rgba(57,255,20,.1); border: 1px solid rgba(57,255,20,.4); font-size: 14px; }
+.sug > .i { width: 20px; height: 20px; color: var(--accent); flex: none; }
+.sug span { flex: 1; } .sug b { color: var(--accent); }
+.sug .btn-small { flex: none; min-height: 40px; background: var(--accent); color: #000; }
+.grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.cc-ready a.down .i { color: var(--down); }
+.cc-ready a .i { color: var(--up); }
+/* Supersatz-Liste: Name auf eigener Zeile, Bedienelemente darunter (kein Umbruch mitten im Wort) */
+.ss-li-top { flex-wrap: wrap; row-gap: 4px; }
+.ss-li-top b { flex: 1 1 100%; overflow-wrap: normal; }
+.ss-li-top .btn-small { margin-left: auto; }

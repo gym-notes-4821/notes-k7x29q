@@ -472,6 +472,25 @@ test('Profil: Erfahrung steuert die Prognose, Alter zählt weiter, Gewichtsverla
   assert.ok(ph.hints[1].text.includes('Kraft halten schon ein Erfolg'));
   db.profile = {}; db.weights = []; assert.ok(L.profileHints().empty);
 });
+test('Wiederholungsvorgabe: Standardwerte, doppelte Progression, Vorschlag fürs nächste Training, Migration', () => {
+  const db = L.freshDb(); L.setDb(db);
+  const r = n => L.repRange(db.plans[0].exercises.find(e => e.name === n));
+  assert.deepStrictEqual([r('Squats'), r('Kreuzheben'), r('Latziehen'), r('Schulterdrücken'), r('Bizepscurls')], [[6, 10], [6, 10], [8, 12], [10, 15], [12, 15]]);
+  assert.deepStrictEqual(L.defaultReps('Beinpresse'), [8, 12]); assert.deepStrictEqual(L.defaultReps('Kabel-Curls'), [12, 15]);
+  assert.deepStrictEqual(L.progression(sets([[45, 12], [45, 12], [45, 12]]), [8, 12]), { type: 'up', w: 45 });
+  assert.strictEqual(L.progression(sets([[45, 12], [45, 12], [45, 10]]), [8, 12]), null);
+  assert.deepStrictEqual(L.progression(sets([[50, 7], [50, 6]]), [8, 12]), { type: 'down', w: 50 });
+  // Startwerte Kreuzheben 42,5 × 12 / 10 bei 6–10 → heute 45 kg vorschlagen; Squats 12 / 12 / 8 → noch nicht
+  const s = L.newSession(db.plans[0], today); s.createdAt = Date.now() + 5000;
+  assert.deepStrictEqual(L.suggestIncrease(exOf(s, 'Kreuzheben'), s), { from: 42.5, to: 45, date: today });
+  assert.strictEqual(L.suggestIncrease(exOf(s, 'Squats'), s), null);
+  assert.deepStrictEqual([exOf(s, 'Kreuzheben').repMin, exOf(s, 'Kreuzheben').repMax], [6, 10], 'Vorgabe im Training gespeichert');
+  // Migration: Pläne ohne Vorgabe bekommen Standardwerte
+  const old = L.freshDb(); old.version = 13; old.plans[0].exercises.forEach(e => { delete e.repMin; delete e.repMax; });
+  const d = L.migrate(old);
+  assert.strictEqual(d.version, L.DATA_VERSION);
+  assert.deepStrictEqual([d.plans[0].exercises[0].repMin, d.plans[0].exercises[0].repMax], [6, 10]);
+});
 const v1 = require('./v1-sample.json'); // Daten im alten Format (Version 1)
 test('Migration: Version 1 lädt ohne Fehler, Trainings bleiben erhalten', () => {
   const d = L.migrate(v1); L.setDb(d);

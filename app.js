@@ -59,6 +59,8 @@ const ICON_PATHS = {
   faceGood: '<circle cx="12" cy="12" r="9"/><path d="M7.8 13.8c1.1 2 2.5 3 4.2 3s3.1-1 4.2-3"/><path d="M9 9.6v.6M15 9.6v.6" stroke-width="2.6"/>',
   faceOk: '<circle cx="12" cy="12" r="9"/><path d="M8.5 15.3h7"/><path d="M9 9.6v.6M15 9.6v.6" stroke-width="2.6"/>',
   faceBad: '<circle cx="12" cy="12" r="9"/><path d="M7.8 16.8c1.1-1.8 2.5-2.6 4.2-2.6s3.1.8 4.2 2.6"/><path d="M9 9.6v.6M15 9.6v.6" stroke-width="2.6"/>',
+  target: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r=".9" fill="currentColor"/>',
+  arrowUp: '<path d="M12 19V6M6.5 11.5L12 6l5.5 5.5"/>',
   bolt: '<path d="M13 3L5 14h6l-1 7 8-11h-6z"/>',
   user: '<circle cx="12" cy="8.5" r="4"/><path d="M4.5 20c1.2-3.6 4-5.5 7.5-5.5s6.3 1.9 7.5 5.5"/>',
   coach: '<path d="M4 5h16v11H9.5L5 20v-4H4z"/><path d="M8.5 10.5l2.5 2.5 4.5-4.5"/>',
@@ -457,9 +459,9 @@ function feelButtons(ex, i) {
 }
 function feelSlotHTML(s, i) {
   const ex = s.exercises[i];
-  if (!ex.group) return feelReady(ex) ? `<div class="feel"><span class="feel-q">Wie lief's?</span>${feelButtons(ex, i)}</div>` : '';
+  if (!ex.group) return feelReady(ex) ? `${progHint(ex)}<div class="feel"><span class="feel-q">Wie lief's?</span>${feelButtons(ex, i)}</div>` : '';
   const rows = s.exercises.map((e, k) => [e, k]).filter(([e]) => e.group === ex.group && feelReady(e));
-  return rows.length ? `<div class="feel ss-feel"><span class="feel-q">Wie liefen die Übungen?</span>${rows.map(([e, k]) => `<div class="feel-ss-row"><b>${esc(e.name)}</b>${feelButtons(e, k)}</div>`).join('')}</div>` : '';
+  return rows.length ? `<div class="feel ss-feel"><span class="feel-q">Wie liefen die Übungen?</span>${rows.map(([e, k]) => `<div class="feel-ss-row"><b>${esc(e.name)}</b>${progHint(e)}${feelButtons(e, k)}</div>`).join('')}</div>` : '';
 }
 const feelSlot = (s, i) => `<div class="feel-slot" data-feel-slot="${s.exercises[i].group ? 'g' + s.exercises[i].group : i}">${feelSlotHTML(s, i)}</div>`;
 function refreshFeel(s, i) {
@@ -474,10 +476,28 @@ function noteBlock(key) {
   return n ? `<button class="note-line" data-act="note" data-key="${esc(key)}">${icon('note')}${esc(n)}</button>` : '';
 }
 const noteBtn = key => `<button class="icon-btn" data-act="note" data-key="${esc(key)}" aria-label="Notiz bearbeiten">${icon('note')}</button>`;
-function inputs(i, j, set) {
+const rangeOf = ex => L.repRange(ex);
+const repTag = ex => { const [lo, hi] = rangeOf(ex); return `<span class="rep-tag" title="Ziel: ${lo}–${hi} Wiederholungen">${icon('target')}${lo}–${hi}</span>`; };
+/** Hinweis nach dem letzten Satz: Zielbereich erreicht oder verfehlt (doppelte Progression). */
+function progHint(ex) {
+  if (!feelReady(ex)) return '';
+  const p = L.progression(ex.sets, rangeOf(ex)), [lo, hi] = rangeOf(ex);
+  if (!p) return '';
+  return p.type === 'up'
+    ? `<p class="prog up">${icon('arrowUp')}Ziel erreicht – alle Sätze ${hi}+ Wdh. Nächstes Mal ${fmtNum(p.w + (ex.perDumbbell ? 1 : 2.5))} kg.</p>`
+    : `<p class="prog down">${icon('alert')}Unter ${lo} Wdh. – das Gewicht ist vermutlich etwas zu schwer.</p>`;
+}
+/** Vorschlag zu Beginn: Beim letzten Mal Vorgabe ganz erreicht → heute mehr Gewicht. */
+function sugBlock(s, ex, i) {
+  if (s.status !== 'active' || ex.skipped) return '';
+  const sg = L.suggestIncrease(ex, s);
+  if (!sg || ex.sets.some(x => !x.warm && x.r != null) || ex.sets.filter(x => !x.warm).every(x => x.w === sg.to)) return '';
+  return `<div class="sug">${icon('arrowUp')}<span>Letztes Mal alle Sätze im oberen Zielbereich – heute <b>${fmtNum(sg.to)} kg</b>?</span><button class="btn-small" data-act="sug-apply" data-ex="${i}" data-w="${sg.to}">Übernehmen</button></div>`;
+}
+function inputs(i, j, set, ph = 'Wdh.') {
   return `<input type="text" inputmode="decimal" autocomplete="off" enterkeyhint="next" data-f="w" data-ex="${i}" data-set="${j}" value="${fmtNum(set.w)}" placeholder="kg" aria-label="Satz ${j + 1} Gewicht in kg">
     <span class="x">×</span>
-    <input type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" enterkeyhint="next" data-f="r" data-ex="${i}" data-set="${j}" value="${set.r ?? ''}" placeholder="Wdh." aria-label="Satz ${j + 1} Wiederholungen">`;
+    <input type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" enterkeyhint="next" data-f="r" data-ex="${i}" data-set="${j}" value="${set.r ?? ''}" placeholder="${ph}" aria-label="Satz ${j + 1} Wiederholungen">`;
 }
 function prevCellFor(i, j, p) {
   return p && isValidSet(p)
@@ -485,17 +505,17 @@ function prevCellFor(i, j, p) {
     : '<span class="prev-empty">–</span>';
 }
 function singleCard(s, ex, i) {
-  const head = `<div class="ex-head"><h3>${esc(ex.name)}</h3>${ex.perDumbbell ? '<span class="pd">pro Hantel</span>' : ''}<span class="rest-tag">${icon('timer')}${fmtRest(L.restOf(ex))}</span>${noteBtn(ex.key)}</div>${noteBlock(ex.key)}`;
+  const head = `<div class="ex-head"><h3>${esc(ex.name)}</h3>${ex.perDumbbell ? '<span class="pd">pro Hantel</span>' : ''}${repTag(ex)}<span class="rest-tag">${icon('timer')}${fmtRest(L.restOf(ex))}</span>${noteBtn(ex.key)}</div>${noteBlock(ex.key)}`;
   if (ex.skipped) return `<section class="ex-card skipped">${head}<p class="last">Übersprungen – zählt nicht als schwächer.</p>
     <div class="ex-actions"><button data-act="unskip" data-ex="${i}">Doch trainieren</button></div></section>`;
   const prev = previousEntry(ex.key, s), prevSets = prev ? prev.ex.sets.filter(L.isWorkSet) : [];
   let w = 0;
   const rows = ex.sets.map((set, j) => {
-    if (set.warm) return `<div class="set-row single warm ${isValidSet(set) ? 'complete' : ''}"><button class="no warm-no" data-act="del-warm" data-ex="${i}" data-set="${j}" aria-label="Aufwärmsatz entfernen">A</button>${inputs(i, j, set)}<span class="prev-empty small">Aufwärmen</span></div>`;
+    if (set.warm) return `<div class="set-row single warm ${isValidSet(set) ? 'complete' : ''}"><button class="no warm-no" data-act="del-warm" data-ex="${i}" data-set="${j}" aria-label="Aufwärmsatz entfernen">A</button>${inputs(i, j, set, 'Wdh.')}<span class="prev-empty small">Aufwärmen</span></div>`;
     const p = prevSets[w++];
-    return `<div class="set-row single ${isValidSet(set) ? 'complete' : ''}"><span class="no">${w}</span>${inputs(i, j, set)}${prevCellFor(i, j, p)}</div>`;
+    return `<div class="set-row single ${isValidSet(set) ? 'complete' : ''}"><span class="no">${w}</span>${inputs(i, j, set, rangeOf(ex).join('–'))}${prevCellFor(i, j, p)}</div>`;
   }).join('');
-  return `<section class="ex-card" data-card="${i}">${head}${lastLine(s, ex)}
+  return `<section class="ex-card" data-card="${i}">${head}${lastLine(s, ex)}${sugBlock(s, ex, i)}
     <div class="sets"><div class="set-head single"><span></span><span>kg${ex.perDumbbell ? ' / Hantel' : ''}</span><span></span><span>Wdh.</span><span>Zuletzt</span></div>${rows}</div>
     <button class="add-warm" data-act="add-warm" data-ex="${i}">${icon('plus')}Aufwärmsatz</button>
     ${feelSlot(s, i)}
@@ -507,9 +527,9 @@ function supersetCard(s, b) {
   const rounds = Math.max(...items.map(it => it.ex.sets.length));
   const prevs = items.map(it => previousEntry(it.ex.key, s));
   let h = `<section class="ex-card superset"><div class="ss-head"><h3>Supersatz ${esc(b.group)}</h3><span class="muted small">${rounds} Runden · ohne Pause dazwischen</span><span class="rest-tag">${icon('timer')}${fmtRest(Math.max(...items.map(it => L.restOf(it.ex))))} nach jeder Runde</span></div>
-    <ol class="ss-list">${items.map((it, k) => `<li class="${it.ex.skipped ? 'skipped' : ''}"><div class="ss-li-top"><b>${esc(it.ex.name)}</b>${it.ex.perDumbbell ? '<span class="pd">pro Hantel</span>' : ''}${noteBtn(it.ex.key)}
+    <ol class="ss-list">${items.map((it, k) => `<li class="${it.ex.skipped ? 'skipped' : ''}"><div class="ss-li-top"><b>${esc(it.ex.name)}</b>${it.ex.skipped ? '' : repTag(it.ex)}${it.ex.perDumbbell ? '<span class="pd">pro Hantel</span>' : ''}${noteBtn(it.ex.key)}
       ${it.ex.skipped ? `<button class="btn-small" data-act="unskip" data-ex="${it.idx}">Doch trainieren</button>` : `<button class="btn-small" data-act="skip" data-ex="${it.idx}">Überspringen</button>`}</div>
-      ${noteBlock(it.ex.key)}${it.ex.skipped ? '<p class="last">Übersprungen – zählt nicht als schwächer.</p>' : lastLine(s, it.ex)}</li>`).join('')}</ol>`;
+      ${noteBlock(it.ex.key)}${it.ex.skipped ? '<p class="last">Übersprungen – zählt nicht als schwächer.</p>' : `${lastLine(s, it.ex)}${sugBlock(s, it.ex, it.idx)}`}</li>`).join('')}</ol>`;
   for (let r = 0; r < rounds; r++) {
     h += `<div class="round"><div class="round-title">Runde ${r + 1}</div>`;
     items.forEach((it, k) => {
@@ -518,7 +538,7 @@ function supersetCard(s, b) {
       const p = prevs[k] && prevs[k].ex.sets[r];
       const prevCell = prevCellFor(it.idx, r, p);
       h += `<div class="ss-row"><div class="ss-name">${esc(ex.name)}</div>
-        <div class="set-row ss ${isValidSet(set) ? 'complete' : ''}">${inputs(it.idx, r, set)}${prevCell}</div></div>`;
+        <div class="set-row ss ${isValidSet(set) ? 'complete' : ''}">${inputs(it.idx, r, set, rangeOf(ex).join('–'))}${prevCell}</div></div>`;
     });
     h += '</div>';
   }
@@ -769,8 +789,15 @@ function viewCoach() {
         <a class="cc-link" href="#/fortschritt/uebung/${encodeURIComponent(x.key)}">Verlauf ansehen ›</a></div>`;
     }
   }
-  const ready = r.exercises.filter(x => x.feel && x.feel.type === 'ready' && !x.issue);
-  if (ready.length) h += `<h2>Bereit für mehr</h2><div class="card cc-ready">${ready.map(x => `<a href="#/fortschritt/uebung/${encodeURIComponent(x.key)}">${icon('faceGood')}<span><b>${esc(x.name)}</b><small>2× in Folge „gut“ – ${x.feel.more === 'weight' ? 'nächstes Mal eine Gewichtsstufe höher' : 'mehr Wiederholungen anpeilen'}</small></span></a>`).join('')}</div>`;
+  const adj = r.exercises.filter(x => !x.issue && ((x.prog && (x.prog.type === 'up' || x.prog.type === 'down')) || (x.feel && x.feel.type === 'ready')));
+  if (adj.length) h += `<h2>Gewicht anpassen</h2><div class="card cc-ready">${adj.map(x => {
+    const step = x.perDumbbell ? 1 : 2.5;
+    let ic = 'faceGood', txt;
+    if (x.prog && x.prog.type === 'up') { ic = 'arrowUp'; txt = `Ziel erreicht: alle Sätze ${x.range[1]}+ Wdh. – nächstes Mal ${fmtNum(x.prog.w + step)} kg`; }
+    else if (x.prog && x.prog.type === 'down') { ic = 'alert'; txt = `Unter ${x.range[0]} Wdh. – Gewicht etwas reduzieren (z. B. ${fmtNum(Math.max(step, x.prog.w - step))} kg)`; }
+    else txt = `2× in Folge „gut“ – ${x.feel.more === 'weight' ? 'nächstes Mal eine Gewichtsstufe höher' : 'mehr Wiederholungen anpeilen'}`;
+    return `<a class="${x.prog && x.prog.type === 'down' ? 'down' : ''}" href="#/fortschritt/uebung/${encodeURIComponent(x.key)}">${icon(ic)}<span><b>${esc(x.name)}</b><small>${esc(txt)}</small></span></a>`;
+  }).join('')}</div>`;
   const ph = L.profileHints();
   if (ph.empty) h += `<a class="card link row prof-hint" href="#/profil">${icon('user')}<span class="spacer"><b>Profil ausfüllen</b><small>Größe, Alter, Gewicht, Erfahrung und Körpertyp – dann kann ich dich besser einschätzen.</small></span><span class="muted">›</span></a>`;
   else if (ph.hints.length) h += `<h2>Passend zu dir</h2><div class="card cc-checks">${ph.hints.map(x => `<div class="cc-check ok">${icon('user')}<span><b>${esc(x.text)}</b></span></div>`).join('')}</div>`;
@@ -1002,7 +1029,7 @@ function viewPlans() {
   return h;
 }
 function planExRow(p, e, idx, inGroup, first, last, canLink) {
-  const info = [`${e.sets} Sätze`, e.guide != null ? `${fmtNum(e.guide)} kg` : null, e.perDumbbell ? 'pro Hantel' : null].filter(Boolean).join(' · ');
+  const info = [`${e.sets} Sätze`, `${L.repRange(e).join('–')} Wdh.`, e.guide != null ? `${fmtNum(e.guide)} kg` : null, e.perDumbbell ? 'pro Hantel' : null].filter(Boolean).join(' · ');
   return `<div class="plan-ex"><a class="info" href="#/plan/${p.id}/uebung/${e.id}"><b>${esc(e.name)}</b><span class="muted small">${info}</span></a>
     <button class="btn-icon" data-act="${inGroup ? 'move-in' : 'move-block'}" data-idx="${idx}" data-d="-1" ${first ? 'disabled' : ''} aria-label="nach oben">${icon('up')}</button>
     <button class="btn-icon" data-act="${inGroup ? 'move-in' : 'move-block'}" data-idx="${idx}" data-d="1" ${last ? 'disabled' : ''} aria-label="nach unten">${icon('down')}</button>
@@ -1039,8 +1066,11 @@ function viewSlotEdit(pid, eid) {
   const groups = [...new Set(p.exercises.map(x => x.group).filter(Boolean))];
   return topbar('Übung bearbeiten', `#/plan/${p.id}`, true) + `
     <label class="field"><span>Name</span><input data-slot="name" value="${esc(e.name)}"></label>
-    <div class="grid2"><label class="field"><span>Sätze</span><input data-slot="sets" inputmode="numeric" pattern="[0-9]*" value="${e.sets}"></label>
-      <label class="field"><span>Orientierungsgewicht (kg)</span><input data-slot="guide" inputmode="decimal" value="${fmtNum(e.guide)}" placeholder="optional"></label></div>
+    <div class="grid3"><label class="field"><span>Sätze</span><input data-slot="sets" inputmode="numeric" pattern="[0-9]*" value="${e.sets}"></label>
+      <label class="field"><span>Wdh. von</span><input data-slot="repMin" inputmode="numeric" pattern="[0-9]*" value="${L.repRange(e)[0]}"></label>
+      <label class="field"><span>Wdh. bis</span><input data-slot="repMax" inputmode="numeric" pattern="[0-9]*" value="${L.repRange(e)[1]}"></label></div>
+    <p class="muted small" style="margin-top:-6px">Schaffst du in allen Sätzen das obere Ende, schlägt die App beim nächsten Mal mehr Gewicht vor.</p>
+    <div class="grid2"><label class="field"><span>Orientierungsgewicht (kg)</span><input data-slot="guide" inputmode="decimal" value="${fmtNum(e.guide)}" placeholder="optional"></label></div>
     <label class="field"><span>${e.group ? `Pause nach jeder Runde in Sekunden (gilt für den ganzen Supersatz ${esc(e.group)})` : 'Pause nach jedem Satz in Sekunden'}</span>
       <input data-slot="rest" inputmode="numeric" pattern="[0-9]*" value="${L.restOf(e)}"></label>
     <label class="check"><input type="checkbox" data-slot="perDumbbell" ${e.perDumbbell ? 'checked' : ''}> Kurzhantel – Gewicht pro Hantel</label>
@@ -1137,6 +1167,11 @@ $app.addEventListener('input', ev => {
       const v = parseInt0(t.value); const ok = v != null && !Number.isNaN(v) && v >= 0 && v <= 600;
       t.classList.toggle('invalid', !ok);
       if (ok) { e.rest = v; if (e.group) p.exercises.forEach(x => { if (x.group === e.group) x.rest = v; }); }
+    }
+    else if (f === 'repMin' || f === 'repMax') {
+      const v = parseInt0(t.value), [lo, hi] = L.repRange(e);
+      const ok = v != null && !Number.isNaN(v) && v >= 1 && v <= 50 && (f === 'repMin' ? v <= hi : v >= lo);
+      t.classList.toggle('invalid', !ok); if (ok) e[f] = v;
     }
     else if (f === 'sets') { const v = parseInt0(t.value); const ok = v != null && !Number.isNaN(v) && v > 0 && v <= 20; t.classList.toggle('invalid', !ok); if (ok) e.sets = v; }
     else return;
@@ -1273,6 +1308,7 @@ $app.addEventListener('click', ev => {
       L.logWeight(todayISO(), v); save(); rerenderKeepScroll(); toast(`${fmtNum(v)} kg gespeichert`); break;
     }
     case 'prof-wdel': if (!confirm('Diesen Gewichtseintrag löschen?')) return; L.logWeight(b.dataset.date, null); save(); rerenderKeepScroll(); break;
+    case 'sug-apply': { const w = parseFloat(b.dataset.w); ex.sets.forEach(x => { if (!x.warm && x.r == null) x.w = w; }); save(); rerenderKeepScroll(); toast(`${ex.name}: heute ${fmtNum(w)} kg`); break; }
     case 'feel': {
       const v = b.dataset.v; ex.feel = ex.feel === v ? undefined : v; save(); refreshFeel(s, +b.dataset.ex);
       if (ex.feel) toast(`${ex.name}: ${FEEL_UI[v][1]}`);

@@ -1,0 +1,16 @@
+{
+  "appId": "de.gymnotes4821.app",
+  "appName": "Gym Notes",
+  "webDir": "www",
+  "backgroundColor": "#000000",
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#000000",
+    "limitsNavigationsToAppBoundDomains": false
+  },
+  "plugins": {
+    "LocalNotifications": {
+      "presentationOptions": []
+    }
+  }
+}

@@ -25,9 +25,12 @@ function load() {
   } catch (e) { console.error('Laden fehlgeschlagen', e); }
   return L.freshDb();
 }
+const Nat = window.Native || { isNative: false, persist() {}, restSchedule() {}, restCancel() {}, tap() {}, success() {} };
 function save() {
-  try { localStorage.setItem(STORE_KEY, JSON.stringify(db)); }
+  const json = JSON.stringify(db);
+  try { localStorage.setItem(STORE_KEY, json); }
   catch (e) { toast('Speichern fehlgeschlagen!'); }
+  Nat.persist(json); // iOS-App: zusätzliche Kopie im App-Speicher
 }
 let db = load();
 L.setDb(db);
@@ -291,6 +294,7 @@ const Rest = (() => {
         o.start(at); o.stop(at + 0.2);
       });
     } catch (e) { /* kein Ton */ }
+    Nat.success();
     try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch (e) { /* iPhone: keine Vibration */ }
   }
   async function keepAwake(on) {
@@ -311,10 +315,11 @@ const Rest = (() => {
     const s = sess(); if (!s || !sec) return;
     s.rest = { endAt: Date.now() + sec * 1000, total: sec, next: label };
     save(); doneShown = false; keepAwake(true); sync();
+    Nat.restSchedule(s.rest.endAt, label);
   }
   function stop() {
     const s = currentSession() || currentTest(); if (s && s.rest) { delete s.rest; save(); }
-    hide(); keepAwake(false);
+    hide(); keepAwake(false); Nat.restCancel();
   }
   function hide() { el.hidden = true; document.body.classList.remove('has-rest'); document.documentElement.classList.remove('has-rest'); clearInterval(tick); tick = null; }
   function draw() {
@@ -347,6 +352,7 @@ const Rest = (() => {
     s.rest.endAt = Math.max(Date.now() + 1000, s.rest.endAt + d * 1000);
     s.rest.total = Math.max(1, s.rest.total + d);
     doneShown = left(s.rest) <= 0; save(); draw();
+    Nat.restSchedule(s.rest.endAt, s.rest.next);
   });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { sync(); if (!el.hidden) keepAwake(true); } });
   return {
@@ -1248,6 +1254,7 @@ $app.addEventListener('click', ev => {
   const b = ev.target.closest('[data-act]');
   if (!b || b.tagName === 'INPUT' || b.tagName === 'SELECT' || b.disabled) return;
   const act = b.dataset.act, s = currentSession(), p = currentPlan();
+  Nat.tap(); // iOS-App: kurzes Antippen spürbar machen
   const ex = s && b.dataset.ex != null ? s.exercises[+b.dataset.ex] : null;
   switch (act) {
     case 'take': {
@@ -1407,6 +1414,7 @@ async function exportData() {
   db.lastExport = Date.now(); save();
   const payload = JSON.stringify({ app: 'trainingsapp', version: db.version, exportedAt: new Date().toISOString(), data: db }, null, 1);
   const name = `training-sicherung-${todayISO()}.json`;
+  if (Nat.isNative) { if (await Nat.shareFile(name, payload)) render(); else toast('Sicherung konnte nicht geteilt werden'); return; }
   const file = new File([payload], name, { type: 'application/json' });
   try {
     if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: 'Trainings-Sicherung' }); render(); return; }
@@ -1433,7 +1441,15 @@ function importFile(file) {
 /* ---------------- Start ---------------- */
 { const m = location.hash.match(/^#\/training\/([^/]+)$/); cleanupEmptySessions(m ? m[1] : null); }
 render();
-if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+// iOS-App: Wurde der Web-Speicher vom System geleert, Daten aus der Kopie im App-Speicher zurückholen
+const realDone = d => d.sessions.some(x => x.status === 'done' && x.kind !== 'baseline');
+if (Nat.isNative && !realDone(db)) {
+  Nat.restore().then(raw => {
+    if (!raw) return;
+    try { const d = L.migrate(JSON.parse(raw)); if (realDone(d)) { db = d; L.setDb(db); save(); render(); } } catch (e) { /* Kopie unbrauchbar */ }
+  });
+}
+if ('serviceWorker' in navigator && location.protocol !== 'file:' && !Nat.isNative) {
   // Neue Version: Sobald der neue Service Worker übernimmt, einmal neu laden
   const hadController = !!navigator.serviceWorker.controller;
   let reloaded = false;

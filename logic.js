@@ -160,10 +160,15 @@ function baselineSession(plan, date) {
   s.exercises.forEach((ex, i) => { const [, w, reps] = START_VALUES[i]; ex.sets = reps.map(r => ({ w, r })); });
   return s;
 }
-function freshDb() {
+/** keepDropped: Plan im Stand vor dem Streichen von Übungen (nur für Tests der Migration). */
+function freshDb(keepDropped) {
   const plan = defaultPlan();
-  return { version: DATA_VERSION, plans: [plan], sessions: [baselineSession(plan)], activePlanId: plan.id, lastExport: null, settings: { sound: true, weeklyGoal: 3, maxTestEvery: 28 }, notes: {}, maxTests: [], profile: {}, weights: [] };
+  const d = { version: DATA_VERSION, plans: [plan], sessions: [baselineSession(plan)], activePlanId: plan.id, lastExport: null, settings: { sound: true, weeklyGoal: 3, maxTestEvery: 28 }, notes: {}, maxTests: [], profile: {}, weights: [] };
+  // Gestrichene Übungen (siehe Migration) gar nicht erst anlegen
+  if (!keepDropped) for (const k of DROPPED) { dropFromStartPlan(d, k); d.sessions[0].exercises = d.sessions[0].exercises.filter(e => e.key !== k); }
+  return d;
 }
+const DROPPED = ['schulterdrücken'];
 
 /* ---------------- Migration ---------------- */
 /**
@@ -182,6 +187,26 @@ function addToStartPlan(d, pe, afterKey) {
     const wasUntouched = s.prefill && isUntouched(s);
     const j = s.exercises.findIndex(e => sameKeyIn(d, e.key, afterKey));
     s.exercises.splice(j >= 0 ? j + 1 : s.exercises.length, 0, snapshotEx(pe));
+    if (wasUntouched) s.prefill = weightSignature(s);
+  }
+}
+/**
+ * Streicht eine Übung aus dem Standardplan. Abgeschlossene Trainings (und damit der Verlauf) bleiben unverändert;
+ * aus einem offenen Training fliegt sie nur, solange dort noch nichts für sie eingetragen ist.
+ */
+function dropFromStartPlan(d, key) {
+  const plan = d.plans.find(p => p.id === START_PLAN_ID);
+  if (!plan) return;
+  const i = plan.exercises.findIndex(e => sameKeyIn(d, normKey(e.name), key));
+  if (i < 0) return;
+  plan.exercises.splice(i, 1);
+  normalizeGroups(plan); unifyGroupRest(plan.exercises);
+  for (const s of d.sessions) {
+    if (s.status !== 'active' || s.planId !== START_PLAN_ID) continue;
+    const j = s.exercises.findIndex(e => sameKeyIn(d, e.key, key));
+    if (j < 0 || s.exercises[j].sets.some(isValidSet)) continue;
+    const wasUntouched = s.prefill && isUntouched(s);
+    s.exercises.splice(j, 1);
     if (wasUntouched) s.prefill = weightSignature(s);
   }
 }
@@ -211,7 +236,7 @@ function renameInStartPlan(d, oldName, newName) {
   }
 }
 const validDb = d => !!d && Array.isArray(d.plans) && Array.isArray(d.sessions);
-const DATA_VERSION = 15;
+const DATA_VERSION = 16;
 /** Bringt Daten beliebiger älterer Version auf die aktuelle Version. Selbst eingetragene Trainings bleiben unverändert. */
 function migrate(input) {
   if (!validDb(input)) throw new Error('Ungültiges Datenformat');
@@ -408,6 +433,11 @@ function migrate(input) {
       }
     }
     d.version = 15;
+  }
+  if (d.version < 16) {
+    // Version 16: Schulterdrücken gestrichen (linke Schulter schonen) – vordere Schulter über Bankdrücken, seitliche/hintere über Seitheben
+    dropFromStartPlan(d, 'schulterdrücken');
+    d.version = 16;
   }
   if (!d.plans.some(p => p.id === d.activePlanId)) d.activePlanId = d.plans[0] ? d.plans[0].id : null;
   return d;

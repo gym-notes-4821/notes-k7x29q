@@ -44,7 +44,7 @@ const STORE = 'trainingsapp.v1';
   await go(''); await page.click('.tile-main'); await page.waitForSelector('.ex-card');
   const names = await page.evaluate(() => [...document.querySelectorAll('.ex-card h3, .ss-li-top b')].map(e => e.textContent));
   ok(JSON.stringify(names) === JSON.stringify(['Squats', 'Kreuzheben', 'Latziehen', 'Bankdrücken mit Kurzhanteln', 'Rudern sitzend',
-    'Butterfly mit Kurzhanteln', 'Schulterdrücken', 'Supersatz A', 'Bizepscurls', 'Trizeps am Turm 1', 'Seitheben', 'Crunches am Kabelzug', 'Supersatz B', 'Hammercurls', 'Trizeps am Turm 2', 'Vorgebeugtes Seitheben', 'Seitliche Crunches am Kabel']), '2 15 Übungen in richtiger Reihenfolge (mit Supersatz-Karten)');
+    'Butterfly mit Kurzhanteln', 'Supersatz A', 'Bizepscurls', 'Trizeps am Turm 1', 'Seitheben', 'Crunches am Kabelzug', 'Supersatz B', 'Hammercurls', 'Trizeps am Turm 2', 'Vorgebeugtes Seitheben', 'Seitliche Crunches am Kabel']), '2 14 Übungen in richtiger Reihenfolge (mit Supersatz-Karten)');
   const card = n => page.locator('.ex-card:not(.superset)', { has: page.locator('h3', { hasText: n }) });
   const latLast = await card('Latziehen').locator('.last').innerText();
   ok(/^Letztes Mal \(Startwerte, \d\d\.\d\d\.\): 45 kg × 12 \/ 12 \/ 10$/.test(latLast), '2 „Letztes Mal“ zeigt Startwerte: ' + latLast);
@@ -56,7 +56,7 @@ const STORE = 'trainingsapp.v1';
   ok((await card('Latziehen').locator('.rep-tag').innerText()).includes('8–12') && await card('Latziehen').locator('input[data-f=r]').first().getAttribute('placeholder') === '8–12', 'Vorgabe neben dem Namen und als Platzhalter (8–12)');
   ok((await card('Squats').locator('.rep-tag').innerText()).includes('6–10'), 'Squats: 6–10');
   ok((await card('Kreuzheben').locator('.sug').innerText()).includes('45 kg') && await card('Squats').locator('.sug').count() === 0, 'Vorschlag: Kreuzheben heute 45 kg (Startwerte über 10 Wdh.)');
-  ok(await kgOf('Bankdrücken mit Kurzhanteln') === '17,5/17,5/17,5' && await kgOf('Butterfly mit Kurzhanteln') === '12,5/12,5' && await kgOf('Schulterdrücken') === '7,5/7,5', '2 Kurzhanteln pro Hantel (17,5 / 12,5 / 7,5)');
+  ok(await kgOf('Bankdrücken mit Kurzhanteln') === '17,5/17,5/17,5' && await kgOf('Butterfly mit Kurzhanteln') === '12,5/12,5', '2 Kurzhanteln pro Hantel (17,5 / 12,5)');
   await card('Squats').locator('.set-row').nth(0).locator('input[data-f=w]').fill('12,5');
   await card('Squats').locator('.set-row').nth(0).locator('input[data-f=w]').blur();
   ok(await kgOf('Squats') === '12,5/12,5/12,5', '2 Geändertes Gewicht wird an Folgesätze weitergegeben');
@@ -96,8 +96,8 @@ const STORE = 'trainingsapp.v1';
   await card('Squats').locator('.feel-btn.f-ok').click();
   await card('Rudern sitzend').locator('[data-act=take-all]').click();
   await row('Rudern sitzend', 1).locator('input[data-f=r]').fill('11');
-  await row('Schulterdrücken', 0).locator('input[data-f=w]').fill('10'); await row('Schulterdrücken', 0).locator('input[data-f=r]').fill('10');
-  await row('Schulterdrücken', 1).locator('input[data-f=w]').fill('7,5'); await row('Schulterdrücken', 1).locator('input[data-f=r]').fill('12');
+  await row('Butterfly mit Kurzhanteln', 0).locator('input[data-f=w]').fill('15'); await row('Butterfly mit Kurzhanteln', 0).locator('input[data-f=r]').fill('10');
+  await row('Butterfly mit Kurzhanteln', 1).locator('input[data-f=w]').fill('12,5'); await row('Butterfly mit Kurzhanteln', 1).locator('input[data-f=r]').fill('12');
   await card('Bankdrücken mit Kurzhanteln').locator('[data-act=skip]').click();
 
   // 10. Supersatz A
@@ -155,7 +155,7 @@ const STORE = 'trainingsapp.v1';
   ok((await prow('Latziehen').innerText()).includes('45 kg × 12 statt 45 kg × 10 – zwei Wiederholungen mehr bei gleichem Gewicht'), '5 Begründung Latziehen');
   ok(await cls('Squats') === 's-same', '5 Gelb: Squats');
   ok(await cls('Rudern sitzend') === 's-down', '5 Orange: Rudern sitzend');
-  ok(await cls('Schulterdrücken') === 's-up' && (await prow('Schulterdrücken').innerText()).includes('über geschätztes Maximalgewicht bewertet'), '5 Gegensätzlich: Schulterdrücken über 1RM bewertet');
+  ok(await cls('Butterfly mit Kurzhanteln') === 's-up' && (await prow('Butterfly mit Kurzhanteln').innerText()).includes('über geschätztes Maximalgewicht bewertet'), '5 Gegensätzlich: Butterfly über 1RM bewertet');
   ok(await cls('Kreuzheben') === 's-same' && (await prow('Kreuzheben').innerText()).includes('42,5 kg × 12'), '3 Dezimalgewicht 42,5 in Auswertung');
   ok(await cls('Hammercurls') === 's-up' && (await prow('Hammercurls').innerText()).includes('12,5 kg × 13 statt 12,5 kg × 12'), '3 Dezimalgewicht 12,5 verglichen');
   ok(await cls('Bankdrücken mit Kurzhanteln') === 's-grey', '6 Übersprungene Übung grau, nicht orange');
@@ -181,12 +181,12 @@ const STORE = 'trainingsapp.v1';
   { const t = await page.locator('.ci-mini').innerText(); ok(t.includes('gut') && t.includes('Brust') && t.includes('breiter Rücken') && t.includes('Gezwickt: Knie') && t.includes('Schlaf schlecht') && t.includes('gegessen') && /morgens|mittags|abends/.test(t), 'Check-in gespeichert und kompakt angezeigt'); }
   ok(await page.locator('.summary').count() === 1 && /\d/.test(await page.locator('.summary').innerText()), 'Auswertung: Zusammenfassung mit Dauer, Sätzen, Gewicht');
   { const t = await page.locator('.pr-box').innerText();
-    ok(t.includes('Meiste Wdh. bei 12 kg: 14 (vorher 13)') && t.includes('Höchstes Gewicht: 10 kg × 10 (vorher 7,5 kg)') && !t.includes('Latziehen'), 'Auswertung: Rekorde Bizepscurls und Schulterdrücken, kein Schein-Rekord'); }
+    ok(t.includes('Meiste Wdh. bei 12 kg: 14 (vorher 13)') && t.includes('Höchstes Gewicht: 15 kg × 10 (vorher 12,5 kg)') && !t.includes('Latziehen'), 'Auswertung: Rekorde Bizepscurls und Butterfly, kein Schein-Rekord'); }
   await shot(page, '3-auswertung', true);
 
   // Nächstes Training: kg aus dem gerade abgeschlossenen Training vorausgefüllt
   await go(''); await page.click('.tile-main'); await page.waitForSelector('.ex-card');
-  ok(await card('Schulterdrücken').locator('input[data-f=w]').evaluateAll(els => els.map(e => e.value).join('/')) === '10/7,5', 'Nächstes Training: kg vom letzten Training (10/7,5)');
+  ok(await card('Butterfly mit Kurzhanteln').locator('input[data-f=w]').evaluateAll(els => els.map(e => e.value).join('/')) === '15/12,5', 'Nächstes Training: kg vom letzten Training (15/12,5)');
   ok(await card('Bankdrücken mit Kurzhanteln').locator('input[data-f=w]').evaluateAll(els => els.map(e => e.value).join('/')) === '17,5/17,5/17,5', 'Übersprungene Übung: kg vom letzten echten Eintrag');
   ok(await ssA.locator('input[data-f=w]').nth(0).inputValue() === '12', 'Supersatz: kg vorausgefüllt');
   await go('');
@@ -272,7 +272,7 @@ const STORE = 'trainingsapp.v1';
   ok(await page.locator('.plan-group').count() === 2, 'Supersatz wieder gebildet');
   await page.locator('.plan-group').first().locator('.plan-ex').nth(0).locator('[data-act=move-in][data-d="1"]').click();
   const p = (await store()).plans[0];
-  ok(p.exercises.slice(7).map(e => e.name + (e.group || '')).join(',') === 'Trizeps am Turm 1A,BizepscurlsA,SeithebenA,Crunches am KabelzugA,HammercurlsB,Trizeps am Turm 2B,Vorgebeugtes Seitheben,Seitliche Crunches am Kabel', 'Reihenfolge im Supersatz geändert');
+  ok(p.exercises.slice(6).map(e => e.name + (e.group || '')).join(',') === 'Trizeps am Turm 1A,BizepscurlsA,SeithebenA,Crunches am KabelzugA,HammercurlsB,Trizeps am Turm 2B,Vorgebeugtes Seitheben,Seitliche Crunches am Kabel', 'Reihenfolge im Supersatz geändert');
   // Umbenennen mit Rückfrage: Verlauf weiterführen (Dialog wird im Test bestätigt)
   await page.locator('.plan-ex a', { hasText: 'Latziehen' }).click(); await page.waitForSelector('[data-slot=name]');
   await page.locator('[data-slot=name]').focus();
@@ -356,7 +356,7 @@ const STORE = 'trainingsapp.v1';
   await mxTile.click(); await p4.waitForSelector('.coach-hero');
   ok((await p4.locator('.mx-list').innerText()).includes('aus dem Training geschätzt'), 'Übersicht zeigt Schätzung aus dem Training');
   await p4.click('[data-act=max-start]'); await p4.waitForSelector('.mx-card');
-  ok((await p4.locator('.mx-card h3').allInnerTexts()).join('|') === '1. Squats|2. Kreuzheben|3. Latziehen|4. Bankdrücken mit Kurzhanteln|5. Rudern sitzend|6. Schulterdrücken', 'Test: Reihenfolge wie im Training');
+  ok((await p4.locator('.mx-card h3').allInnerTexts()).join('|') === '1. Squats|2. Kreuzheben|3. Latziehen|4. Bankdrücken mit Kurzhanteln|5. Rudern sitzend', 'Test: Reihenfolge wie im Training');
   const latCard = p4.locator('.mx-card', { has: p4.locator('h3', { hasText: 'Latziehen' }) });
   ok((await latCard.locator('.last').innerText()).includes('Erwartet: ca. 55 kg × 5'), 'Test: erwartetes 5RM aus dem Training');
   ok(await latCard.locator('input[data-f=w]').first().inputValue() === '50', 'Test: Startgewicht vorbelegt (50 kg)');
@@ -374,7 +374,7 @@ const STORE = 'trainingsapp.v1';
   await p4.click('[data-act=mx-finish]'); await p4.waitForSelector('.mx-list');
   ok((await p4.locator('.mx-list').innerText()).includes('5RM 55 kg × 5') && (await p4.locator('.coach-hero').innerText()).includes('Nächster Test in 28 Tagen'), 'Übersicht: Ergebnis und nächster Test in 4 Wochen');
   const d4 = await p4.evaluate(k => JSON.parse(localStorage.getItem(k)), STORE);
-  ok(d4.maxTests.length === 1 && d4.maxTests[0].exercises.filter(e => e.skipped).length === 5, 'Nicht getestete Übungen als übersprungen gespeichert');
+  ok(d4.maxTests.length === 1 && d4.maxTests[0].exercises.filter(e => e.skipped).length === 4, 'Nicht getestete Übungen als übersprungen gespeichert');
   ok(!d4.sessions.some(s => s.status === 'active'), 'Test verändert keine Trainings');
   for (const h of ['#/maxkraft', '#/maxkraft/test/' + d4.maxTests[0].id, '']) { await p4.goto(URL + h); await p4.waitForTimeout(200); ok(await p4.evaluate(() => document.documentElement.scrollWidth) <= 390, 'Keine Überbreite ' + (h || 'Start')); }
   ok(err4 === 0, 'Maximalkraft: keine Fehler');
@@ -417,7 +417,7 @@ const STORE = 'trainingsapp.v1';
   await p2.evaluate(([k, d]) => localStorage.setItem(k, JSON.stringify(d)), [STORE, v1]);
   await p2.reload(); await p2.waitForSelector('.tile');
   const d2 = await p2.evaluate(k => JSON.parse(localStorage.getItem(k)), STORE);
-  ok(err2 === 0 && d2.version === 15 && d2.sessions.some(s => s.id === 'old1'), '8 Version-1-Daten laden ohne Fehler, alte Trainings erhalten');
+  ok(err2 === 0 && d2.version === 16 && d2.sessions.some(s => s.id === 'old1'), '8 Version-1-Daten laden ohne Fehler, alte Trainings erhalten');
   await p2.goto(URL + '#/fortschritt'); await p2.waitForSelector('.prow');
   ok(await p2.locator('h2', { hasText: 'Weitere Übungen' }).count() === 1, '8 Alte Übungen bleiben als „Weitere Übungen“ erreichbar');
   await p2.goto(URL + '#/fortschritt/uebung/latziehen'); await p2.waitForSelector('.hist');

@@ -24,24 +24,25 @@ function addTraining(db, date, values) {
 }
 const exOf = (s, name) => s.exercises.find(e => e.name === name);
 
-test('Standardplan: 15 Übungen in richtiger Reihenfolge, Supersätze A/B', () => {
+test('Standardplan: 14 Übungen in richtiger Reihenfolge, Supersätze A/B', () => {
   const db = L.freshDb(); L.setDb(db);
   const p = db.plans[0];
   assert.deepStrictEqual(p.exercises.map(e => e.name), ['Squats', 'Kreuzheben', 'Latziehen', 'Bankdrücken mit Kurzhanteln',
-    'Rudern sitzend', 'Butterfly mit Kurzhanteln', 'Schulterdrücken', 'Bizepscurls', 'Trizeps am Turm 1', 'Seitheben', 'Crunches am Kabelzug', 'Hammercurls', 'Trizeps am Turm 2', 'Vorgebeugtes Seitheben', 'Seitliche Crunches am Kabel']);
-  assert.deepStrictEqual(p.exercises.map(e => e.group || '-').join(''), '-------AAAABBBB');
-  assert.deepStrictEqual(p.exercises.map(e => e.sets), [3, 3, 3, 3, 3, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2]);
+    'Rudern sitzend', 'Butterfly mit Kurzhanteln', 'Bizepscurls', 'Trizeps am Turm 1', 'Seitheben', 'Crunches am Kabelzug', 'Hammercurls', 'Trizeps am Turm 2', 'Vorgebeugtes Seitheben', 'Seitliche Crunches am Kabel']);
+  assert.deepStrictEqual(p.exercises.map(e => e.group || '-').join(''), '------AAAABBBB');
+  assert.deepStrictEqual(p.exercises.map(e => e.sets), [3, 3, 3, 3, 3, 2, 2, 2, 2, 2, 2, 2, 2, 2]);
   assert.strictEqual(new Set(p.exercises.map(e => e.id)).size, p.exercises.length, 'IDs eindeutig');
-  assert.deepStrictEqual(p.exercises.slice(2, 7).map(e => e.guide), [45, 17.5, 20, 12.5, 7.5]);
+  assert.deepStrictEqual(p.exercises.slice(2, 6).map(e => e.guide), [45, 17.5, 20, 12.5]);
   assert.strictEqual(db.activePlanId, p.id);
+  assert.ok(!db.sessions[0].exercises.some(e => e.name === 'Schulterdrücken'), 'keine Startwerte für gestrichene Übung');
   const blocks = L.blocks(p.exercises);
-  assert.strictEqual(blocks.length, 9);
-  assert.deepStrictEqual(blocks[7].items.map(i => i.ex.name), ['Bizepscurls', 'Trizeps am Turm 1', 'Seitheben', 'Crunches am Kabelzug']);
-  assert.deepStrictEqual(blocks[8].items.map(i => i.ex.name), ['Hammercurls', 'Trizeps am Turm 2', 'Vorgebeugtes Seitheben', 'Seitliche Crunches am Kabel']);
+  assert.strictEqual(blocks.length, 8);
+  assert.deepStrictEqual(blocks[6].items.map(i => i.ex.name), ['Bizepscurls', 'Trizeps am Turm 1', 'Seitheben', 'Crunches am Kabelzug']);
+  assert.deepStrictEqual(blocks[7].items.map(i => i.ex.name), ['Hammercurls', 'Trizeps am Turm 2', 'Vorgebeugtes Seitheben', 'Seitliche Crunches am Kabel']);
 });
 
 test('Startwerte: Ausgangstraining mit heutigem Datum und Dezimalgewichten', () => {
-  const db = L.freshDb(); L.setDb(db);
+  const db = L.freshDb(true); L.setDb(db);
   const b = db.sessions[0];
   assert.strictEqual(b.kind, 'baseline'); assert.strictEqual(b.date, today); assert.strictEqual(b.status, 'done');
   assert.deepStrictEqual(exOf(b, 'Kreuzheben').sets, sets([[42.5, 12], [42.5, 10]]));
@@ -57,7 +58,7 @@ test('Dezimaleingaben 12,5 / 42,5 / 12.5 werden gelesen, Unsinn abgelehnt', () =
 });
 
 // Ein erstes echtes Training gegenüber den Startwerten
-const db1 = L.freshDb(); L.setDb(db1);
+const db1 = L.freshDb(true); L.setDb(db1);
 const s1 = addTraining(db1, today, {
   'Latziehen': [[45, 12], [45, 12], [45, 12]],            // grün
   'Squats': [[10, 12], [10, 12], [10, 8]],         // gelb
@@ -115,7 +116,7 @@ test('Plan-Kraftkurve startet bei 0 % (Startwerte) und steigt', () => {
 });
 
 test('Trend erst ab 3 Trainings: "seit 3 Trainings steigend"', () => {
-  const db = L.freshDb(); L.setDb(db);
+  const db = L.freshDb(true); L.setDb(db);
   const a = addTraining(db, L.addDaysISO(today, 2), { 'Latziehen': [[45, 12], [45, 12], [45, 11]] });
   assert.strictEqual(L.trendFor('latziehen', a), null);
   const b = addTraining(db, L.addDaysISO(today, 4), { 'Latziehen': [[45, 12], [45, 12], [45, 12]] });
@@ -129,7 +130,7 @@ test('Ausblick: mit 2 Trainings Hinweistext', () => {
   assert.strictEqual(f.status, 'few'); assert.strictEqual(f.text, 'Für eine Prognose brauche ich mindestens 3 Trainings.');
 });
 test('Ausblick: plausible, gerundete Prognose (2,5 kg / 1 kg) über Datum', () => {
-  const db = L.freshDb(); L.setDb(db);
+  const db = L.freshDb(true); L.setDb(db);
   db.sessions[0].date = L.addDaysISO(today, -28);
   addTraining(db, L.addDaysISO(today, -14), { 'Latziehen': [[45, 13], [45, 12], [45, 11]], 'Hammercurls': [[12.5, 13], [12.5, 13]] });
   addTraining(db, today, { 'Latziehen': [[47.5, 12], [45, 12], [45, 12]], 'Hammercurls': [[13, 13], [13, 12]] });
@@ -144,7 +145,7 @@ test('Ausblick: plausible, gerundete Prognose (2,5 kg / 1 kg) über Datum', () =
   console.log('   Beispiel: ' + txt + ' | ' + L.forecastText('Hammercurls', h, 182));
 });
 test('Ausblick: Deckelung auf +1 % pro Woche, mit der Zeit abflachend', () => {
-  const db = L.freshDb(); L.setDb(db);
+  const db = L.freshDb(true); L.setDb(db);
   db.sessions[0].date = L.addDaysISO(today, -14);
   addTraining(db, L.addDaysISO(today, -7), { 'Latziehen': [[55, 12], [55, 12], [55, 12]] });
   addTraining(db, today, { 'Latziehen': [[65, 12], [65, 12], [65, 12]] });
@@ -161,7 +162,7 @@ test('Ausblick: Deckelung auf +1 % pro Woche, mit der Zeit abflachend', () => {
   assert.ok((f.at(91) - f.e0) > (f.at(182) - f.at(91)), 'zweites Vierteljahr bringt weniger als das erste');
 });
 test('Ausblick: sinkender Trend => "aktuell kein Anstieg", keine sinkende Prognose', () => {
-  const db = L.freshDb(); L.setDb(db);
+  const db = L.freshDb(true); L.setDb(db);
   db.sessions[0].date = L.addDaysISO(today, -14);
   addTraining(db, L.addDaysISO(today, -7), { 'Latziehen': [[45, 10], [45, 10], [45, 10]] });
   addTraining(db, today, { 'Latziehen': [[42.5, 10], [42.5, 10], [42.5, 9]] });
@@ -170,7 +171,7 @@ test('Ausblick: sinkender Trend => "aktuell kein Anstieg", keine sinkende Progno
   assert.ok(L.forecastText('Latziehen', f, 182).includes('aktuell kein Anstieg'));
 });
 test('Gesamtprognose des Plans in Prozent', () => {
-  const db = L.freshDb(); L.setDb(db);
+  const db = L.freshDb(true); L.setDb(db);
   db.sessions[0].date = L.addDaysISO(today, -28);
   addTraining(db, L.addDaysISO(today, -14), { 'Latziehen': [[45, 12], [45, 12], [45, 11]] });
   addTraining(db, today, { 'Latziehen': [[47.5, 12], [45, 12], [45, 12]] });
@@ -179,7 +180,7 @@ test('Gesamtprognose des Plans in Prozent', () => {
 });
 
 test('Vorausfüllen: kg vom letzten Training, Wiederholungen leer', () => {
-  const db = L.freshDb(); L.setDb(db);
+  const db = L.freshDb(true); L.setDb(db);
   const plan = db.plans[0];
   const a = L.prefillWeights(L.newSession(plan, today));
   assert.deepStrictEqual(exOf(a, 'Kreuzheben').sets, [{ w: 42.5, r: null }, { w: 42.5, r: null }, { w: 42.5, r: null }]);
@@ -199,7 +200,7 @@ test('Vorausfüllen: kg vom letzten Training, Wiederholungen leer', () => {
   assert.ok(!L.isUntouched(b2), 'eingetragene Wiederholungen = angefangen');
 });
 test('Vorausfüllen ohne Vorgeschichte: Orientierungsgewicht oder leer', () => {
-  const db = L.freshDb(); L.setDb(db);
+  const db = L.freshDb(true); L.setDb(db);
   const plan = { id: 'p', name: 'Neu', exercises: [L.mkPlanEx('Beinpresse', 2, 80), L.mkPlanEx('Plank', 2, null)] };
   const s = L.prefillWeights(L.newSession(plan, today));
   assert.deepStrictEqual(s.exercises[0].sets.map(x => x.w), [80, 80]);
@@ -233,7 +234,7 @@ test('Muskelbereiche: Belastung je Plan = Sätze × Beteiligung, mit Stufen', ()
 test('Pausen: Grundübungen länger, Supersatz erst nach der ganzen Runde', () => {
   assert.deepStrictEqual(['Squats', 'Kreuzheben', 'Latziehen', 'Rudern sitzend', 'Bankdrücken mit Kurzhanteln', 'Butterfly mit Kurzhanteln', 'Seitheben', 'Rudern aufrecht'].map(L.defaultRest),
     [120, 120, 90, 90, 90, 60, 60, 60]);
-  const db = L.freshDb(); L.setDb(db);
+  const db = L.freshDb(true); L.setDb(db);
   const s = L.newSession(db.plans[0], today);
   const idx = n => s.exercises.findIndex(e => e.name === n);
   assert.strictEqual(L.restAfter(s, 0, 0), null, 'leerer Satz: keine Pause');
@@ -249,7 +250,7 @@ test('Pausen: Grundübungen länger, Supersatz erst nach der ganzen Runde', () =
   assert.ok(A.every(n => db.plans[0].exercises.find(e => e.name === n).rest === 60));
 });
 test('Aufwärmsätze zählen nicht für Vergleich und Vorausfüllen', () => {
-  const db = L.freshDb(); L.setDb(db);
+  const db = L.freshDb(true); L.setDb(db);
   const s = addTraining(db, today, { 'Latziehen': [[20, 15], [45, 12], [45, 12], [45, 11]] });
   exOf(s, 'Latziehen').sets[0].warm = true;
   assert.deepStrictEqual(L.validSets(exOf(s, 'Latziehen')).map(x => x.w), [45, 45, 45]);
@@ -260,7 +261,7 @@ test('Aufwärmsätze zählen nicht für Vergleich und Vorausfüllen', () => {
   assert.strictEqual(L.restAfter(s, s.exercises.indexOf(exOf(s, 'Latziehen')), 0), 60, 'kurze Pause nach dem Aufwärmen');
 });
 test('Rekorde: Gewicht, Wiederholungen bei bekanntem Gewicht, sonst 1RM; kein Rekord beim ersten Mal', () => {
-  const db = L.freshDb(); L.setDb(db);
+  const db = L.freshDb(true); L.setDb(db);
   const a = addTraining(db, today, { 'Latziehen': [[47.5, 10], [45, 13], [45, 12]], 'Squats': [[10, 12], [10, 12], [10, 8]], 'Crunches am Kabelzug': [[20, 15], [20, 14]] });
   const rec = n => L.recordsFor(a, exOf(a, n)).map(r => r.type);
   assert.deepStrictEqual(rec('Latziehen'), ['weight', 'reps']); // 47,5 kg neu; 45 kg × 13 statt × 12
@@ -269,7 +270,7 @@ test('Rekorde: Gewicht, Wiederholungen bei bekanntem Gewicht, sonst 1RM; kein Re
   assert.ok(L.recordsFor(a, exOf(a, 'Latziehen'))[0].text.startsWith('Höchstes Gewicht: 47,5 kg × 10'));
 });
 test('Trainingsstatistik und Kurztexte', () => {
-  const db = L.freshDb(); L.setDb(db);
+  const db = L.freshDb(true); L.setDb(db);
   const s = addTraining(db, today, { 'Latziehen': [[45, 12], [45, 12], [45, 12]], 'Bankdrücken mit Kurzhanteln': [[17.5, 10]], 'Kreuzheben': [[45, 10], [42.5, 10]] });
   s.startedAt = 1000; s.finishedAt = 1000 + 62 * 60000;
   const st = L.sessionStats(s);
@@ -280,7 +281,7 @@ test('Trainingsstatistik und Kurztexte', () => {
   assert.strictEqual(L.shortDelta(L.analyzeExercise(s, exOf(s, 'Seitheben'))), 'zuletzt übersprungen');
   assert.strictEqual(L.weekCount(today), 2, 'Startwerte zählen als Training mit');
   // Woche wie bei dir: Startwerte Dienstag 24.11., Training Donnerstag 26.11., Training Sonntag 29.11.
-  const w = L.freshDb(); L.setDb(w);
+  const w = L.freshDb(true); L.setDb(w);
   w.sessions[0].date = '2026-11-24';
   addTraining(w, '2026-11-26', { 'Latziehen': [[45, 12]] });
   assert.strictEqual(L.weekCount('2026-11-29'), 2);
@@ -290,7 +291,7 @@ test('Trainingsstatistik und Kurztexte', () => {
   L.setDb(db);
 });
 test('Notizen hängen am Übungsnamen und folgen Umbenennungen', () => {
-  const db = L.freshDb(); L.setDb(db);
+  const db = L.freshDb(true); L.setDb(db);
   L.setNote('latziehen', '  Sitz 4, Griff breit ');
   assert.strictEqual(L.noteFor('latziehen'), 'Sitz 4, Griff breit');
   L.renameExercise('Latziehen', 'Latzug');
@@ -299,7 +300,7 @@ test('Notizen hängen am Übungsnamen und folgen Umbenennungen', () => {
   L.setNote('latzug', ''); assert.strictEqual(L.noteFor('latzug'), '', 'leere Notiz löscht');
 });
 test('Coach: Verlauf erkennen – wenig Daten, steigend, Stagnation, Rückgang', () => {
-  const db = L.freshDb(); L.setDb(db);
+  const db = L.freshDb(true); L.setDb(db);
   db.sessions[0].date = L.addDaysISO(today, -21);
   const d = k => L.addDaysISO(today, -21 + k * 3);
   // Latziehen: steigt; Squats: bleibt 5× gleich (≥ 10 Tage); Kreuzheben: fällt; Bizepscurls: nur 2 Einträge
@@ -326,7 +327,7 @@ test('Coach: Verlauf erkennen – wenig Daten, steigend, Stagnation, Rückgang',
   assert.strictEqual(r.weeks.length, 4);
 });
 test('Coach: Ein einzelnes schwächeres Training ist noch kein Rückgang', () => {
-  const db = L.freshDb(); L.setDb(db);
+  const db = L.freshDb(true); L.setDb(db);
   db.sessions[0].date = L.addDaysISO(today, -18);
   const d = k => L.addDaysISO(today, -18 + k * 3);
   addTraining(db, d(1), { 'Latziehen': [[45, 13], [45, 12], [45, 11]] });
@@ -338,7 +339,7 @@ test('Coach: Ein einzelnes schwächeres Training ist noch kein Rückgang', () =>
   assert.strictEqual(L.exerciseState('latziehen').state, 'down');
 });
 test('Coach: Alternativen für jede Übung des Standardplans, Tausch behält Sätze und Supersatz', () => {
-  const db = L.freshDb(); L.setDb(db);
+  const db = L.freshDb(true); L.setDb(db);
   for (const e of db.plans[0].exercises) assert.ok(L.alternativesFor(e.name).length >= 2, e.name);
   assert.strictEqual(L.alternativesFor('Reverse Butterfly')[0].name, 'Reverse Butterfly an der Maschine');
   assert.ok(!L.alternativesFor('Beinbeuger (Leg Curl)').some(a => /Curls/.test(a.name)), 'Leg Curl bekommt keine Bizeps-Alternativen');
@@ -352,7 +353,7 @@ test('Coach: Alternativen für jede Übung des Standardplans, Tausch behält Sä
   assert.strictEqual(L.exerciseHistory('bulgarische split squats').length, 0, 'neue Übung, neuer Verlauf');
 });
 test('Maximalkraft: Reihenfolge wie im Training, Startgewicht, Aufwärmen, nächster Versuch, Ergebnis, Fälligkeit', () => {
-  const db = L.freshDb(); L.setDb(db);
+  const db = L.freshDb(true); L.setDb(db);
   db.sessions[0].date = L.addDaysISO(today, -20);
   const t = L.newMaxTest(db.plans[0], today);
   assert.deepStrictEqual(t.exercises.map(e => e.name), ['Squats', 'Kreuzheben', 'Latziehen', 'Bankdrücken mit Kurzhanteln', 'Rudern sitzend', 'Schulterdrücken'], 'Reihenfolge wie im Training');
@@ -377,7 +378,7 @@ test('Maximalkraft: Reihenfolge wie im Training, Startgewicht, Aufwärmen, näch
   assert.strictEqual(L.currentE1('latziehen').e1, 65, 'Test ist jünger als das letzte Training');
 });
 test('Gefühl: 2× „gut“ = bereit für mehr, 2 von 3 „schlecht“ = Hinweis, Tagesform', () => {
-  const db = L.freshDb(); L.setDb(db);
+  const db = L.freshDb(true); L.setDb(db);
   db.sessions[0].date = L.addDaysISO(today, -12);
   const d = k => L.addDaysISO(today, -12 + k * 3);
   const a = addTraining(db, d(1), { 'Latziehen': [[45, 12], [45, 12], [45, 11]], 'Squats': [[10, 12], [10, 12], [10, 9]] });
@@ -400,7 +401,7 @@ test('Gefühl: 2× „gut“ = bereit für mehr, 2 von 3 „schlecht“ = Hinwei
   assert.ok(L.coachTips('stagnant', 'bad')[0].startsWith('Erholung'));
 });
 test('Check-in: trainierte Muskeln, Pump-Statistik, wenig Pump trotz viel Training, Trend', () => {
-  const db = L.freshDb(); L.setDb(db);
+  const db = L.freshDb(true); L.setDb(db);
   const d = k => L.addDaysISO(today, -12 + k * 3);
   const full = { 'Squats': [[10, 12]], 'Latziehen': [[45, 12]], 'Rudern sitzend': [[20, 12]], 'Bankdrücken mit Kurzhanteln': [[17.5, 12]] };
   const s1 = addTraining(db, d(1), full);
@@ -419,7 +420,7 @@ test('Check-in: trainierte Muskeln, Pump-Statistik, wenig Pump trotz viel Traini
   assert.strictEqual(L.recentCheckins().length, 4);
 });
 test('Check-in: Zwicken mit belasteten Übungen, Uhrzeit, Muster nach Schlaf/Uhrzeit/Essen', () => {
-  const db = L.freshDb(); L.setDb(db);
+  const db = L.freshDb(true); L.setDb(db);
   assert.deepStrictEqual(L.painExercises(db.plans[0], 'knee').map(e => e.name), ['Squats']);
   assert.deepStrictEqual(L.painExercises(db.plans[0], 'lowback').map(e => e.name), ['Squats', 'Kreuzheben', 'Rudern sitzend']);
   assert.ok(L.painExercises(db.plans[0], 'shoulder').some(e => e.name === 'Schulterdrücken'));
@@ -448,7 +449,7 @@ test('Check-in: Zwicken mit belasteten Übungen, Uhrzeit, Muster nach Schlaf/Uhr
   assert.ok(!pat.patterns.some(p => p.dim === 'ate'), 'immer gegessen → kein Vergleich möglich');
 });
 test('Profil: Erfahrung steuert die Prognose, Alter zählt weiter, Gewichtsverlauf und Hinweise', () => {
-  const db = L.freshDb(); L.setDb(db);
+  const db = L.freshDb(true); L.setDb(db);
   assert.strictEqual(L.weeklyCap(), 0.01, 'ohne Angabe: 1 %');
   db.profile.experience = '1to3'; assert.strictEqual(L.weeklyCap(), 0.005);
   db.profile.experience = 'gt3'; assert.strictEqual(L.weeklyCap(), 0.0025);
@@ -474,7 +475,7 @@ test('Profil: Erfahrung steuert die Prognose, Alter zählt weiter, Gewichtsverla
   db.profile = {}; db.weights = []; assert.ok(L.profileHints().empty);
 });
 test('Wiederholungsvorgabe: Standardwerte, doppelte Progression, Vorschlag fürs nächste Training, Migration', () => {
-  const db = L.freshDb(); L.setDb(db);
+  const db = L.freshDb(true); L.setDb(db);
   const r = n => L.repRange(db.plans[0].exercises.find(e => e.name === n));
   assert.deepStrictEqual([r('Squats'), r('Kreuzheben'), r('Latziehen'), r('Schulterdrücken'), r('Bizepscurls')], [[6, 10], [6, 10], [8, 12], [10, 15], [12, 15]]);
   assert.deepStrictEqual(L.defaultReps('Beinpresse'), [8, 12]); assert.deepStrictEqual(L.defaultReps('Kabel-Curls'), [12, 15]);
@@ -487,7 +488,7 @@ test('Wiederholungsvorgabe: Standardwerte, doppelte Progression, Vorschlag fürs
   assert.strictEqual(L.suggestIncrease(exOf(s, 'Squats'), s), null);
   assert.deepStrictEqual([exOf(s, 'Kreuzheben').repMin, exOf(s, 'Kreuzheben').repMax], [6, 10], 'Vorgabe im Training gespeichert');
   // Migration: Pläne ohne Vorgabe bekommen Standardwerte
-  const old = L.freshDb(); old.version = 13; old.plans[0].exercises.forEach(e => { delete e.repMin; delete e.repMax; });
+  const old = L.freshDb(true); old.version = 13; old.plans[0].exercises.forEach(e => { delete e.repMin; delete e.repMax; });
   const d = L.migrate(old);
   assert.strictEqual(d.version, L.DATA_VERSION);
   assert.deepStrictEqual([d.plans[0].exercises[0].repMin, d.plans[0].exercises[0].repMax], [6, 10]);
@@ -511,7 +512,7 @@ test('Migration: Version 1 lädt ohne Fehler, Trainings bleiben erhalten', () =>
 });
 test('Migration Version 2 → 3: Kurzhanteln pro Hantel, Kreuzheben 3 Sätze, echte Trainings unverändert', () => {
   // Datenstand wie auf dem iPhone vor dem Update nachbauen
-  const old = L.freshDb();
+  const old = L.freshDb(true);
   old.version = 2;
   const plan = old.plans[0];
   const OLD = { 'Bankdrücken mit Kurzhanteln': 35, 'Butterfly mit Kurzhanteln': 25, 'Schulterdrücken': 15 };
@@ -532,7 +533,7 @@ test('Migration Version 2 → 3: Kurzhanteln pro Hantel, Kreuzheben 3 Sätze, ec
   const d = L.migrate(old); L.setDb(d);
   assert.ok(d.version >= 3);
   const p = d.plans[0];
-  assert.deepStrictEqual(p.exercises.map(e => e.name === 'Kreuzheben' ? e.sets : e.guide).slice(1, 7), [3, 45, 17.5, 20, 12.5, 7.5]); // Reihenfolge ab Version 9
+  assert.deepStrictEqual(p.exercises.map(e => e.name === 'Kreuzheben' ? e.sets : e.guide).slice(1, 6), [3, 45, 17.5, 20, 12.5]); // Reihenfolge ab Version 9, Schulterdrücken ab Version 16 gestrichen
   const base = d.sessions.find(s => s.kind === 'baseline');
   assert.deepStrictEqual(exOf(base, 'Bankdrücken mit Kurzhanteln').sets.map(x => x.w), [17.5, 17.5, 17.5]);
   assert.deepStrictEqual(exOf(base, 'Schulterdrücken').sets.map(x => x.w), [7.5, 7.5, 7.5]);
@@ -547,11 +548,11 @@ test('Migration Version 2 → 3: Kurzhanteln pro Hantel, Kreuzheben 3 Sätze, ec
   const n = L.prefillWeights(n0);
   assert.deepStrictEqual(exOf(n, 'Kreuzheben').sets.length, 3);
   assert.deepStrictEqual(exOf(n, 'Bankdrücken mit Kurzhanteln').sets.map(x => x.w), [35, 35, 35], 'echtes Training (35) ist das letzte Mal');
-  assert.strictEqual(L.migrate(d).plans[0].exercises.find(e => e.name === 'Schulterdrücken').guide, 7.5, 'nicht doppelt halbiert');
+  assert.deepStrictEqual(exOf(L.migrate(d).sessions.find(s => s.kind === 'baseline'), 'Schulterdrücken').sets.map(x => x.w), [7.5, 7.5, 7.5], 'nicht doppelt halbiert');
 });
 test('Migration Version 3 → 4: Hackenschmidt wird Squats, Verlauf läuft weiter, Trainings unverändert', () => {
   // Stand vor dem Update nachbauen: Plan und Trainings mit „Hackenschmidt“
-  const old = L.freshDb(); old.version = 3; L.setDb(old);
+  const old = L.freshDb(true); old.version = 3; L.setDb(old);
   const plan = old.plans[0];
   plan.exercises[0].name = 'Hackenschmidt';
   const rn = s => { const ex = s.exercises[0]; ex.name = 'Hackenschmidt'; ex.key = 'hackenschmidt'; };
@@ -582,7 +583,7 @@ test('Migration Version 3 → 4: Hackenschmidt wird Squats, Verlauf läuft weite
   assert.strictEqual(L.migrate(d).plans[0].exercises[0].name, 'Squats', 'wiederholbar');
 });
 test('Umbenennen mit weiterlaufendem Verlauf, auch hin und zurück', () => {
-  const db = L.freshDb(); L.setDb(db);
+  const db = L.freshDb(true); L.setDb(db);
   addTraining(db, today, { 'Latziehen': [[45, 12]] });
   L.renameExercise('Latziehen', 'Latzug');
   assert.strictEqual(L.exerciseHistory('latzug').length, 2);
@@ -592,7 +593,7 @@ test('Umbenennen mit weiterlaufendem Verlauf, auch hin und zurück', () => {
   assert.strictEqual(L.exerciseHistory('latziehen').length, 2);
 });
 test('Migration Version 4 → 5: Crunches am Kabelzug in Supersatz B, auch im offenen Training', () => {
-  const old = L.freshDb(); L.setDb(old);
+  const old = L.freshDb(true); L.setDb(old);
   const plan = old.plans[0];
   plan.exercises = plan.exercises.filter(e => e.name !== 'Crunches am Kabelzug');
   old.sessions[0].exercises = old.sessions[0].exercises.filter(e => e.name !== 'Crunches am Kabelzug');
@@ -614,7 +615,7 @@ test('Migration Version 4 → 5: Crunches am Kabelzug in Supersatz B, auch im of
   assert.deepStrictEqual(L.blocks(p.exercises).at(-1).items.map(i => i.ex.name), ['Hammercurls', 'Trizeps am Turm 2', 'Vorgebeugtes Seitheben', 'Seitliche Crunches am Kabel']);
 });
 test('Migration Version 5 → 6: „Rudern aufrecht“ wird „Rudern sitzend“, Verlauf läuft weiter, Rücken statt Schultern', () => {
-  const old = L.freshDb(); L.setDb(old);
+  const old = L.freshDb(true); L.setDb(old);
   const plan = old.plans[0];
   const rx = plan.exercises.find(e => e.name === 'Rudern sitzend'); rx.name = 'Rudern aufrecht';
   const set = s => { const ex = s.exercises.find(e => e.name === 'Rudern sitzend' || e.name === 'Rudern aufrecht'); ex.name = 'Rudern aufrecht'; ex.key = 'rudern aufrecht'; return ex; };
@@ -634,7 +635,7 @@ test('Migration Version 5 → 6: „Rudern aufrecht“ wird „Rudern sitzend“
   assert.strictEqual(L.muscleLevel(load.upperback), 3, 'oberer Rücken jetzt stark');
 });
 test('Migration Version 6 → 7: vorgebeugtes Seitheben nach Seitheben in Supersatz A', () => {
-  const old = L.freshDb(); L.setDb(old);
+  const old = L.freshDb(true); L.setDb(old);
   const drop = list => list.filter(e => e.name !== 'Vorgebeugtes Seitheben');
   old.plans[0].exercises = drop(old.plans[0].exercises);
   old.sessions[0].exercises = drop(old.sessions[0].exercises);
@@ -643,7 +644,7 @@ test('Migration Version 6 → 7: vorgebeugtes Seitheben nach Seitheben in Supers
   const real = addTraining(old, today, { 'Seitheben': [[5, 13]] });
   const d = L.migrate(old); L.setDb(d);
   const p = d.plans[0];
-  assert.deepStrictEqual(L.blocks(p.exercises)[8].items.map(i => i.ex.name).slice(0, 3), ['Hammercurls', 'Trizeps am Turm 2', 'Vorgebeugtes Seitheben'], 'ab Version 15 in Supersatz B');
+  assert.deepStrictEqual(L.blocks(p.exercises)[7].items.map(i => i.ex.name).slice(0, 3), ['Hammercurls', 'Trizeps am Turm 2', 'Vorgebeugtes Seitheben'], 'ab Version 15 in Supersatz B');
   const v = p.exercises.find(e => e.name === 'Vorgebeugtes Seitheben');
   assert.ok(v.perDumbbell && v.sets === 2 && v.guide === null && v.group === 'B');
   assert.strictEqual(new Set(p.exercises.map(e => e.id)).size, p.exercises.length, 'IDs eindeutig');
@@ -655,20 +656,20 @@ test('Migration Version 6 → 7: vorgebeugtes Seitheben nach Seitheben in Supers
   assert.strictEqual(L.muscleLevel(L.planMuscleLoad(p).load.reardelts), 3, 'hintere Schulter jetzt stark');
 });
 test('Migration Version 7 → 8: Schulterdrücken mit 2 Sätzen, Startwerte und Trainings unverändert', () => {
-  const old = L.freshDb(); L.setDb(old);
+  const old = L.freshDb(true); L.setDb(old);
   old.plans[0].exercises.find(e => e.name === 'Schulterdrücken').sets = 3;
   old.version = 7;
   const act = L.prefillWeights(L.newSession(old.plans[0], today)); old.sessions.push(act);
   assert.strictEqual(exOf(act, 'Schulterdrücken').sets.length, 3);
   const d = L.migrate(old); L.setDb(d);
-  assert.strictEqual(d.plans[0].exercises.find(e => e.name === 'Schulterdrücken').sets, 2);
+  assert.ok(!d.plans[0].exercises.some(e => e.name === 'Schulterdrücken'), 'ab Version 16 gestrichen');
   const a2 = d.sessions.find(s => s.id === act.id);
-  assert.deepStrictEqual(exOf(a2, 'Schulterdrücken').sets.map(x => x.w), [7.5, 7.5]);
+  assert.ok(!a2.exercises.some(e => e.name === 'Schulterdrücken'), 'aus dem nur geöffneten Training entfernt');
   assert.ok(L.isUntouched(a2));
   assert.strictEqual(exOf(d.sessions.find(s => s.kind === 'baseline'), 'Schulterdrücken').sets.length, 3, 'Startwerte unverändert');
 });
 test('Migration Version 8 → 9: Drücken/Ziehen abwechselnd, Butterfly 2 Sätze, auch im offenen Training', () => {
-  const old = L.freshDb(); L.setDb(old);
+  const old = L.freshDb(true); L.setDb(old);
   const plan = old.plans[0];
   const ORDER8 = ['Squats', 'Kreuzheben', 'Bankdrücken mit Kurzhanteln', 'Latziehen', 'Butterfly mit Kurzhanteln', 'Rudern sitzend', 'Schulterdrücken'];
   const by = n => plan.exercises.find(e => e.name === n);
@@ -682,17 +683,17 @@ test('Migration Version 8 → 9: Drücken/Ziehen abwechselnd, Butterfly 2 Sätze
   act.prefill = JSON.stringify(act.exercises.map(e => e.sets.map(x => x.w)));
   old.sessions.push(act);
   const d = L.migrate(old); L.setDb(d);
-  const want = ['Squats', 'Kreuzheben', 'Latziehen', 'Bankdrücken mit Kurzhanteln', 'Rudern sitzend', 'Butterfly mit Kurzhanteln', 'Schulterdrücken'];
-  assert.deepStrictEqual(d.plans[0].exercises.slice(0, 7).map(e => e.name), want);
-  assert.deepStrictEqual(d.plans[0].exercises.slice(7).map(e => e.group).join(''), 'AAAABBBB');
+  const want = ['Squats', 'Kreuzheben', 'Latziehen', 'Bankdrücken mit Kurzhanteln', 'Rudern sitzend', 'Butterfly mit Kurzhanteln'];
+  assert.deepStrictEqual(d.plans[0].exercises.slice(0, 6).map(e => e.name), want);
+  assert.deepStrictEqual(d.plans[0].exercises.slice(6).map(e => e.group).join(''), 'AAAABBBB');
   assert.strictEqual(d.plans[0].exercises[5].sets, 2);
   const a2 = d.sessions.find(s => s.id === act.id);
-  assert.deepStrictEqual(a2.exercises.slice(0, 7).map(e => e.name), ['Hackenschmidt'].concat(want.slice(1)));
+  assert.deepStrictEqual(a2.exercises.slice(0, 6).map(e => e.name), ['Hackenschmidt'].concat(want.slice(1)));
   assert.strictEqual(exOf(a2, 'Butterfly mit Kurzhanteln').sets.length, 2);
   assert.ok(L.isUntouched(a2));
 });
 test('Migration Version 9 → 10: Pausenzeiten und Ton-Einstellung', () => {
-  const old = L.freshDb(); old.version = 9; delete old.settings;
+  const old = L.freshDb(true); old.version = 9; delete old.settings;
   old.plans[0].exercises.forEach(e => { delete e.rest; });
   old.plans.push({ id: 'x', name: 'Eigener', exercises: [{ id: 'a', name: 'Beinpresse', sets: 3, guide: null, perDumbbell: false, group: 'A' }, { id: 'b', name: 'Wadenheben', sets: 3, guide: null, perDumbbell: false, group: 'A' }] });
   const d = L.migrate(old);
@@ -702,7 +703,7 @@ test('Migration Version 9 → 10: Pausenzeiten und Ton-Einstellung', () => {
   assert.deepStrictEqual(d.plans[1].exercises.map(e => e.rest), [120, 120], 'Supersatz: längste Pause gilt für alle');
 });
 test('Migration Version 14 → 15: Supersätze neu aufgeteilt, seitliche Crunches mit 20 kg, auch im offenen Training', () => {
-  const old = L.freshDb(); const p = old.plans[0];
+  const old = L.freshDb(true); const p = old.plans[0];
   const by = n => p.exercises.find(e => e.name === n);
   p.exercises = p.exercises.filter(e => e.name !== 'Seitliche Crunches am Kabel');
   by('Crunches am Kabelzug').group = 'B'; by('Vorgebeugtes Seitheben').group = 'A';
@@ -713,24 +714,40 @@ test('Migration Version 14 → 15: Supersätze neu aufgeteilt, seitliche Crunche
   const real = addTraining(old, today, { 'Crunches am Kabelzug': [[20, 15]] });
   const d = L.migrate(old); L.setDb(d);
   assert.strictEqual(d.version, L.DATA_VERSION);
-  const groups = d.plans[0].exercises.slice(7).map(e => e.name + e.group);
+  const groups = d.plans[0].exercises.slice(6).map(e => e.name + e.group);
   assert.deepStrictEqual(groups, ['BizepscurlsA', 'Trizeps am Turm 1A', 'SeithebenA', 'Crunches am KabelzugA', 'HammercurlsB', 'Trizeps am Turm 2B', 'Vorgebeugtes SeithebenB', 'Seitliche Crunches am KabelB']);
   const sc = d.plans[0].exercises.find(e => e.name === 'Seitliche Crunches am Kabel');
   assert.ok(sc.guide === 20 && sc.sets === 2 && sc.repMin === 12 && sc.repMax === 15 && sc.rest === 60);
   const a2 = d.sessions.find(s => s.id === act.id);
-  assert.deepStrictEqual(a2.exercises.slice(7).map(e => e.name + e.group), groups, 'offenes Training ebenso');
+  assert.deepStrictEqual(a2.exercises.slice(6).map(e => e.name + e.group), groups, 'offenes Training ebenso');
   assert.ok(L.isUntouched(a2));
   assert.strictEqual(d.sessions.find(s => s.id === real.id).exercises.find(e => e.name === 'Crunches am Kabelzug').group, 'B', 'abgeschlossenes Training unverändert');
   assert.strictEqual(L.migrate(d).plans[0].exercises.filter(e => e.name === 'Seitliche Crunches am Kabel').length, 1, 'nicht doppelt');
   assert.deepStrictEqual(L.musclesOf('Seitliche Crunches am Kabel'), { obliques: 1, abs: 0.5 });
   assert.strictEqual(L.muscleLevel(L.planMuscleLoad(d.plans[0]).load.obliques), 2, 'seitlicher Bauch jetzt „mittel“');
 });
+test('Migration Version 15 → 16: Schulterdrücken gestrichen, Verlauf und begonnene Trainings bleiben', () => {
+  const old = L.freshDb(true); old.version = 15; L.setDb(old);
+  const real = addTraining(old, today, { 'Schulterdrücken': [[7.5, 12], [7.5, 11]] });
+  const open = L.prefillWeights(L.newSession(old.plans[0], today)); open.createdAt = Date.now() + 5000; old.sessions.push(open);
+  const d = L.migrate(old); L.setDb(d);
+  assert.strictEqual(d.version, 16);
+  assert.ok(!d.plans[0].exercises.some(e => e.name === 'Schulterdrücken'), 'nicht mehr im Plan');
+  assert.deepStrictEqual(d.plans[0].exercises.map(e => e.group || '-').join(''), '------AAAABBBB', 'Supersätze unverändert');
+  assert.deepStrictEqual(exOf(d.sessions.find(s => s.id === real.id), 'Schulterdrücken').sets, [{ w: 7.5, r: 12 }, { w: 7.5, r: 11 }], 'abgeschlossenes Training unverändert');
+  assert.ok(L.exerciseHistory('schulterdrücken').length >= 1, 'Verlauf bleibt abrufbar');
+  assert.ok(!d.sessions.find(s => s.id === open.id).exercises.some(e => e.name === 'Schulterdrücken'), 'aus offenem, leerem Training entfernt');
+  // offenes Training, in dem Schulterdrücken schon eingetragen ist: bleibt drin
+  const o2 = L.freshDb(true); o2.version = 15; L.setDb(o2);
+  const busy = L.newSession(o2.plans[0], today); exOf(busy, 'Schulterdrücken').sets[0] = { w: 7.5, r: 12 }; o2.sessions.push(busy);
+  assert.ok(L.migrate(o2).sessions.find(s => s.id === busy.id).exercises.some(e => e.name === 'Schulterdrücken'), 'begonnene Übung bleibt');
+});
 test('Migration ist wiederholbar (keine doppelten Startwerte)', () => {
   const d = L.migrate(L.migrate(v1));
   assert.strictEqual(d.sessions.filter(s => s.kind === 'baseline').length, 1);
 });
 test('Export → Import ergibt denselben Datenstand', () => {
-  const db = L.freshDb(); L.setDb(db); addTraining(db, today, { 'Latziehen': [[45, 12]] });
+  const db = L.freshDb(true); L.setDb(db); addTraining(db, today, { 'Latziehen': [[45, 12]] });
   const file = JSON.stringify({ app: 'trainingsapp', version: 2, data: db });
   const back = L.migrate(JSON.parse(file).data);
   assert.deepStrictEqual(back, db);

@@ -231,6 +231,7 @@ function freshDb(keepDropped) {
   if (!keepDropped) {
     for (const k of DROPPED) { dropFromStartPlan(d, k); d.sessions[0].exercises = d.sessions[0].exercises.filter(e => e.key !== k); }
     altInStartPlan(d, ['squats', 'kreuzheben']);
+    for (const [o, n] of REPLACED) { replaceInStartPlan(d, o, n); const b = d.sessions[0].exercises.find(x => x.key === o); if (b) Object.assign(b, { name: n, key: normKey(n), guide: null, perDumbbell: false }); }
   }
   return d;
 }
@@ -284,6 +285,28 @@ function altInStartPlan(d, keys) {
   if (members.some(m => !m || m.group || m.alt)) return; // Plan wurde umgebaut – nicht anfassen
   members.forEach(m => { m.alt = 'sk'; });
 }
+/** Ersetzte Übungen des Standardplans: [alter Schlüssel, neuer Name]. Andere Übung = eigener, neuer Verlauf. */
+const REPLACED = [['crunches am kabelzug', 'Crunches auf dem Boden'], ['seitliche crunches am kabel', 'Seitbeugen mit Kurzhantel']];
+/**
+ * Ersetzt eine Übung im Standardplan durch eine andere (Platz, Supersatz, Sätze und Pause bleiben).
+ * Abgeschlossene Trainings bleiben unverändert; ein offenes Training übernimmt sie, solange dort für die Übung nichts eingetragen ist.
+ */
+function replaceInStartPlan(d, oldKey, newName) {
+  const plan = d.plans.find(p => p.id === START_PLAN_ID);
+  if (!plan || plan.exercises.some(e => normKey(e.name) === normKey(newName))) return;
+  const e = plan.exercises.find(x => sameKeyIn(d, normKey(x.name), oldKey));
+  if (!e) return;
+  e.name = newName; e.guide = null; e.perDumbbell = false;
+  [e.repMin, e.repMax] = defaultReps(newName);
+  for (const s of d.sessions) {
+    if (s.status !== 'active' || s.planId !== START_PLAN_ID) continue;
+    const j = s.exercises.findIndex(x => sameKeyIn(d, x.key, oldKey));
+    if (j < 0 || s.exercises[j].sets.some(x => x.r != null)) continue;
+    const wasUntouched = s.prefill && isUntouched(s);
+    s.exercises[j] = snapshotEx(e);
+    if (wasUntouched) s.prefill = weightSignature(s);
+  }
+}
 /** Schlüsselvergleich während der Migration (d ist dort noch nicht als db gesetzt). */
 function sameKeyIn(d, a, b) {
   const r = d.renames || {}, c = k => { const seen = new Set(); while (r[k] && !seen.has(k)) { seen.add(k); k = r[k]; } return k; };
@@ -310,9 +333,10 @@ function renameInStartPlan(d, oldName, newName) {
   }
 }
 const validDb = d => !!d && Array.isArray(d.plans) && Array.isArray(d.sessions);
-const DATA_VERSION = 17;
+const DATA_VERSION = 18;
 /** Bringt Daten beliebiger älterer Version auf die aktuelle Version. Selbst eingetragene Trainings bleiben unverändert. */
-function migrate(input) {
+/** upTo: nur bis zu dieser Version migrieren (für Tests einzelner Schritte). */
+function migrate(input, upTo = DATA_VERSION) {
   if (!validDb(input)) throw new Error('Ungültiges Datenformat');
   const d = JSON.parse(JSON.stringify(input));
   if (!d.version || d.version < 2) {
@@ -343,7 +367,7 @@ function migrate(input) {
     d.activePlanId = plan.id;
     d.version = 2;
   }
-  if (d.version < 3) {
+  if (d.version < 3 && 3 <= upTo) {
     // Version 3: Kurzhantelgewichte des Standardplans pro Hantel statt beide Hanteln zusammen,
     // Kreuzheben mit 3 statt 2 Sätzen. Betrifft Plan, Startwerte und vorausgefüllte, noch leere Sätze.
     const HALF = { 'bankdrücken mit kurzhanteln': [35, 17.5], 'butterfly mit kurzhanteln': [25, 12.5], 'schulterdrücken': [15, 7.5] };
@@ -372,12 +396,12 @@ function migrate(input) {
     }
     d.version = 3;
   }
-  if (d.version < 4) {
+  if (d.version < 4 && 4 <= upTo) {
     // Version 4: Hackenschmidt wird im Standardplan durch Squats ersetzt; der Verlauf läuft weiter.
     renameInStartPlan(d, 'Hackenschmidt', 'Squats');
     d.version = 4;
   }
-  if (d.version < 5) {
+  if (d.version < 5 && 5 <= upTo) {
     // Version 5: Crunches am Kabelzug als letzte Übung in Supersatz B (2 Sätze, ohne Startgewicht).
     const NAME = 'Crunches am Kabelzug', KEY = normKey(NAME);
     const plan = d.plans.find(p => p.id === START_PLAN_ID);
@@ -396,17 +420,17 @@ function migrate(input) {
     }
     d.version = 5;
   }
-  if (d.version < 6) {
+  if (d.version < 6 && 6 <= upTo) {
     // Version 6: „Rudern aufrecht“ ist Rudern im Sitzen an der Maschine – eindeutiger Name, Verlauf läuft weiter.
     renameInStartPlan(d, 'Rudern aufrecht', 'Rudern sitzend');
     d.version = 6;
   }
-  if (d.version < 7) {
+  if (d.version < 7 && 7 <= upTo) {
     // Version 7: vorgebeugtes Seitheben (hintere Schulter) direkt nach dem Seitheben, im selben Supersatz.
     addToStartPlan(d, mkPlanEx('Vorgebeugtes Seitheben', 2, null, { id: 'gk-14', perDumbbell: true }), 'seitheben');
     d.version = 7;
   }
-  if (d.version < 8) {
+  if (d.version < 8 && 8 <= upTo) {
     // Version 8: Schulterdrücken mit 2 statt 3 Sätzen (vordere Schulter entlasten).
     const plan = d.plans.find(p => p.id === START_PLAN_ID);
     const e = plan && plan.exercises.find(x => normKey(x.name) === 'schulterdrücken');
@@ -423,7 +447,7 @@ function migrate(input) {
     }
     d.version = 8;
   }
-  if (d.version < 9) {
+  if (d.version < 9 && 9 <= upTo) {
     // Version 9: Drücken und Ziehen abwechseln; Butterfly mit 2 statt 3 Sätzen.
     const ORDER = ['squats', 'kreuzheben', 'latziehen', 'bankdrücken mit kurzhanteln', 'rudern sitzend', 'butterfly mit kurzhanteln', 'schulterdrücken'];
     const reorder = (list, keyOf) => {
@@ -447,7 +471,7 @@ function migrate(input) {
     }
     d.version = 9;
   }
-  if (d.version < 10) {
+  if (d.version < 10 && 10 <= upTo) {
     // Version 10: Pausenzeiten je Übung (für den Pausen-Timer), im Supersatz einheitlich; Ton an.
     for (const p of d.plans) {
       p.exercises.forEach(e => { if (e.rest == null) e.rest = defaultRest(e.name); });
@@ -456,32 +480,32 @@ function migrate(input) {
     d.settings = Object.assign({ sound: true }, d.settings);
     d.version = 10;
   }
-  if (d.version < 11) {
+  if (d.version < 11 && 11 <= upTo) {
     // Version 11: Wochenziel und Notizen je Übung
     d.settings = Object.assign({ sound: true, weeklyGoal: 3 }, d.settings);
     d.notes = d.notes || {};
     d.version = 11;
   }
-  if (d.version < 12) {
+  if (d.version < 12 && 12 <= upTo) {
     // Version 12: Maximalkrafttests (5RM) und Test-Rhythmus in Tagen
     d.maxTests = d.maxTests || [];
     d.settings = Object.assign({ maxTestEvery: 28 }, d.settings);
     d.version = 12;
   }
-  if (d.version < 13) {
+  if (d.version < 13 && 13 <= upTo) {
     // Version 13: Profil (Größe, Alter, Erfahrung, Körpertyp) und Gewichtsverlauf
     d.profile = d.profile || {};
     d.weights = d.weights || [];
     d.version = 13;
   }
-  if (d.version < 14) {
+  if (d.version < 14 && 14 <= upTo) {
     // Version 14: Wiederholungsvorgabe je Übung (repMin/repMax)
     for (const p of d.plans) for (const e of p.exercises) {
       if (e.repMin == null || e.repMax == null) { const [lo, hi] = defaultReps(e.name); e.repMin = e.repMin ?? lo; e.repMax = e.repMax ?? hi; }
     }
     d.version = 14;
   }
-  if (d.version < 15) {
+  if (d.version < 15 && 15 <= upTo) {
     // Version 15: Supersätze neu – A: Bizepscurls, Trizeps 1, Seitheben, Crunches · B: Hammercurls, Trizeps 2, vorgebeugtes Seitheben, seitliche Crunches (neu)
     addToStartPlan(d, mkPlanEx('Seitliche Crunches am Kabel', 2, 20, { id: 'gk-15' }), 'crunches am kabelzug');
     const A = ['bizepscurls', 'trizeps am turm 1', 'seitheben', 'crunches am kabelzug'];
@@ -508,15 +532,20 @@ function migrate(input) {
     }
     d.version = 15;
   }
-  if (d.version < 16) {
+  if (d.version < 16 && 16 <= upTo) {
     // Version 16: Schulterdrücken gestrichen (linke Schulter schonen) – vordere Schulter über Bankdrücken, seitliche/hintere über Seitheben
     dropFromStartPlan(d, 'schulterdrücken');
     d.version = 16;
   }
-  if (d.version < 17) {
+  if (d.version < 17 && 17 <= upTo) {
     // Version 17: Squats und Kreuzheben im Wechsel (unteren Rücken entlasten)
     altInStartPlan(d, ['squats', 'kreuzheben']);
     d.version = 17;
+  }
+  if (d.version < 18 && 18 <= upTo) {
+    // Version 18: Bauch neu – Supersatz A: Crunches auf dem Boden (mit Scheibe), Supersatz B: Seitbeugen mit Kurzhantel
+    for (const [o, n] of REPLACED) replaceInStartPlan(d, o, n);
+    d.version = 18;
   }
   if (!d.plans.some(p => p.id === d.activePlanId)) d.activePlanId = d.plans[0] ? d.plans[0].id : null;
   return d;

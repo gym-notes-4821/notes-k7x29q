@@ -510,6 +510,14 @@ function prevCellFor(i, j, p) {
     ? `<button class="prev-btn" data-act="take" data-ex="${i}" data-set="${j}" data-w="${p.w}" data-r="${p.r}" aria-label="Wert vom letzten Mal übernehmen">${fmtNum(p.w)} × ${p.r}<small>zuletzt</small></button>`
     : '<span class="prev-empty">–</span>';
 }
+/** Wechselübung (z. B. Squats ↔ Kreuzheben): Hinweis und – solange nichts eingetragen ist – Tausch. */
+function altLine(s, ex, i) {
+  const plan = ex.alt && getPlan(s.planId), next = plan && L.altPartner(plan, ex);
+  if (!next || next.name === ex.name) return '';
+  if (s.status === 'active' && !ex.sets.some(x => x.r != null))
+    return `<button class="alt-line" data-act="alt-switch" data-ex="${i}">${icon('swap')}<span>Heute lieber <b>${esc(next.name)}</b>? Antippen zum Tauschen</span></button>`;
+  return `<p class="alt-info">${icon('swap')}Im Wechsel mit ${esc(next.name)}</p>`;
+}
 function singleCard(s, ex, i) {
   const head = `<div class="ex-head"><h3>${esc(ex.name)}</h3>${ex.perDumbbell ? '<span class="pd">pro Hantel</span>' : ''}${repTag(ex)}<span class="rest-tag">${icon('timer')}${fmtRest(L.restOf(ex))}</span>${noteBtn(ex.key)}</div>${noteBlock(ex.key)}`;
   if (ex.skipped) return `<section class="ex-card skipped">${head}<p class="last">Übersprungen – zählt nicht als schwächer.</p>
@@ -521,7 +529,7 @@ function singleCard(s, ex, i) {
     const p = prevSets[w++];
     return `<div class="set-row single ${isValidSet(set) ? 'complete' : ''}"><span class="no">${w}</span>${inputs(i, j, set, rangeOf(ex).join('–'))}${prevCellFor(i, j, p)}</div>`;
   }).join('');
-  return `<section class="ex-card" data-card="${i}">${head}${lastLine(s, ex)}${sugBlock(s, ex, i)}
+  return `<section class="ex-card" data-card="${i}">${head}${altLine(s, ex, i)}${lastLine(s, ex)}${sugBlock(s, ex, i)}
     <div class="sets"><div class="set-head single"><span></span><span>kg${ex.perDumbbell ? ' / Hantel' : ''}</span><span></span><span>Wdh.</span><span>Zuletzt</span></div>${rows}</div>
     <button class="add-warm" data-act="add-warm" data-ex="${i}">${icon('plus')}Aufwärmsatz</button>
     ${feelSlot(s, i)}
@@ -834,9 +842,10 @@ function viewCoach() {
   if (L.checkinTrend().bad) checks.push([false, 'Mehrere Trainings fühlten sich insgesamt schlecht an', 'Erholung einplanen: Schlaf, Essen, eventuell eine leichtere Woche']);
   const md = L.maxTestDue();
   checks.push([md.last ? !md.due : null, md.last ? `Maximalkrafttest zuletzt am ${fmtDate(md.last, 'tiny')}` : 'Noch kein Maximalkrafttest', md.last ? (md.due ? 'fällig – unter „Maximalkraft“ starten' : `nächster in ${md.inDays} Tagen`) : 'ermittle deinen Ausgangswert unter „Maximalkraft“']);
-  const names = plan.exercises.map(e => normKey(e.name));
-  if (names.some(n => /squat|kniebeuge/.test(n)) && names.some(n => /kreuzheben/.test(n)))
-    checks.push([null, 'Squats und Kreuzheben in jedem Training', 'belastet den unteren Rücken – bei steigenden Gewichten abwechseln']);
+  const sq = plan.exercises.find(e => /squat|kniebeuge/.test(normKey(e.name))), dl = plan.exercises.find(e => /kreuzheben/.test(normKey(e.name)));
+  if (sq && dl) checks.push(sq.alt && sq.alt === dl.alt
+    ? [true, `${sq.name} und ${dl.name} im Wechsel`, 'schont den unteren Rücken – jede Übung etwa 1–2× pro Woche']
+    : [null, `${sq.name} und ${dl.name} in jedem Training`, 'belastet den unteren Rücken – bei steigenden Gewichten abwechseln']);
   if (r.weak.length) checks.push([null, `Kaum trainiert: ${r.weak.join(', ')}`, 'nur wichtig, wenn diese Bereiche für dich zählen']);
   h += `<h2>Plan-Check</h2><div class="card cc-checks">${checks.map(([ok, t, d]) => `<div class="cc-check ${ok === true ? 'ok' : ok === false ? 'warn' : 'info'}">${icon(ok === true ? 'check' : ok === false ? 'alert' : 'stNone')}<span><b>${esc(t)}</b><small>${esc(d)}</small></span></div>`).join('')}</div>`;
   const few = r.exercises.filter(x => x.state === 'few');
@@ -1036,7 +1045,8 @@ function viewPlans() {
 }
 function planExRow(p, e, idx, inGroup, first, last, canLink) {
   const info = [`${e.sets} Sätze`, `${L.repRange(e).join('–')} Wdh.`, e.guide != null ? `${fmtNum(e.guide)} kg` : null, e.perDumbbell ? 'pro Hantel' : null].filter(Boolean).join(' · ');
-  return `<div class="plan-ex"><a class="info" href="#/plan/${p.id}/uebung/${e.id}"><b>${esc(e.name)}</b><span class="muted small">${info}</span></a>
+  const partner = e.alt && L.altGroups(p)[e.alt] ? L.altGroups(p)[e.alt].filter(x => x !== e).map(x => x.name).join(', ') : '';
+  return `<div class="plan-ex"><a class="info" href="#/plan/${p.id}/uebung/${e.id}"><b>${esc(e.name)}</b><span class="muted small">${info}</span>${partner ? `<span class="alt-tag">${icon('swap')}im Wechsel mit ${esc(partner)}</span>` : ''}</a>
     <button class="btn-icon" data-act="${inGroup ? 'move-in' : 'move-block'}" data-idx="${idx}" data-d="-1" ${first ? 'disabled' : ''} aria-label="nach oben">${icon('up')}</button>
     <button class="btn-icon" data-act="${inGroup ? 'move-in' : 'move-block'}" data-idx="${idx}" data-d="1" ${last ? 'disabled' : ''} aria-label="nach unten">${icon('down')}</button>
     ${!inGroup ? `<button class="btn-icon" data-act="link" data-idx="${idx}" ${canLink ? '' : 'disabled'} aria-label="Mit nächster Übung als Supersatz verbinden" title="Mit nächster Übung als Supersatz verbinden">${icon('link')}</button>` : ''}</div>`;
@@ -1083,6 +1093,9 @@ function viewSlotEdit(pid, eid) {
     <label class="field" style="margin-top:8px"><span>Supersatz</span><select data-slot="group">
       <option value="">Kein Supersatz (Einzelübung)</option>
       ${groups.map(g => `<option value="${esc(g)}" ${e.group === g ? 'selected' : ''}>Supersatz ${esc(g)}</option>`).join('')}</select></label>
+    <label class="field"><span>Im Wechsel mit (pro Training kommt nur eine der beiden dran)</span><select data-slot="alt">
+      <option value="">Nein – in jedem Training</option>
+      ${p.exercises.filter(x => x !== e && !x.group && (!x.alt || x.alt === e.alt || !L.altGroups(p)[x.alt])).map(x => `<option value="${esc(x.id)}" ${e.alt && x.alt === e.alt ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
     <label class="field"><span>Notiz (erscheint im Training, z. B. Sitzhöhe oder Griff)</span><input data-slot-note="${esc(normKey(e.name))}" value="${esc(L.noteFor(normKey(e.name)))}" placeholder="optional"></label>
     <p class="muted small">Beim Umbenennen fragt die App, ob der bisherige Verlauf unter dem neuen Namen weiterläuft.</p>
     <div class="stack"><a class="btn btn-primary btn-block" href="#/plan/${p.id}">Fertig</a>
@@ -1216,7 +1229,12 @@ $app.addEventListener('change', ev => {
     return;
   }
   if (t.dataset.slot === 'perDumbbell') { currentSlot(p).perDumbbell = t.checked; save(); }
-  if (t.dataset.slot === 'group') { const e = currentSlot(p); e.group = t.value || null; normalizeGroups(p); L.unifyGroupRest(p.exercises); save(); toast(e.group ? `Zu Supersatz ${e.group} hinzugefügt` : 'Aus Supersatz entfernt'); rerenderKeepScroll(); }
+  if (t.dataset.slot === 'alt') {
+    const e = currentSlot(p), o = p.exercises.find(x => x.id === t.value) || null;
+    L.setAlt(p, e, o); normalizeGroups(p); L.unifyGroupRest(p.exercises); save();
+    toast(o ? `${e.name} und ${o.name} im Wechsel` : 'Kein Wechsel mehr'); rerenderKeepScroll(); return;
+  }
+  if (t.dataset.slot === 'group') { const e = currentSlot(p); e.group = t.value || null; if (e.group) L.setAlt(p, e, null); normalizeGroups(p); L.unifyGroupRest(p.exercises); save(); toast(e.group ? `Zu Supersatz ${e.group} hinzugefügt` : 'Aus Supersatz entfernt'); rerenderKeepScroll(); }
 });
 
 // Gewicht beim Betreten des Feldes merken, damit eine Änderung an die Folgesätze weitergegeben werden kann
@@ -1263,6 +1281,11 @@ $app.addEventListener('click', ev => {
       set.w = parseFloat(b.dataset.w); set.r = parseInt(b.dataset.r, 10);
       setInput(i, j, 'w', set.w); setInput(i, j, 'r', set.r); save(); markRow(i, j); refreshFeel(s, i);
       if (!wasValid) Rest.afterSet(s, i, j, inputEl(i, j, 'r'));
+      break;
+    }
+    case 'alt-switch': {
+      const nx = L.switchAlt(s, +b.dataset.ex, getPlan(s.planId));
+      if (nx) { save(); rerenderKeepScroll(); toast(`Heute ${nx.name}`); }
       break;
     }
     case 'take-all': fillFromPrev(s, +b.dataset.ex); save(); rerenderKeepScroll(); toast('Werte vom letzten Mal übernommen'); break;

@@ -627,3 +627,11 @@ svg .fline { fill: none; }
 .ss-li-top { flex-wrap: wrap; row-gap: 4px; }
 .ss-li-top b { flex: 1 1 100%; overflow-wrap: normal; }
 .ss-li-top .btn-small { margin-left: auto; }
+
+/* Wechselübungen (z. B. Squats ↔ Kreuzheben) */
+.alt-line { display: flex; align-items: center; gap: 8px; width: 100%; justify-content: flex-start; text-align: left; min-height: 38px; margin: 8px 0 2px;
+  padding: 6px 12px; border-radius: 12px; border: 1px dashed var(--line); background: transparent; color: var(--muted); font-size: 14px; }
+.alt-line b { color: var(--text); font-weight: 600; }
+.alt-line .i, .alt-info .i, .alt-tag .i { width: 16px; height: 16px; flex: none; color: var(--accent); }
+.alt-info { display: flex; align-items: center; gap: 6px; margin: 6px 0 0; font-size: 14px; color: var(--muted); }
+.alt-tag { display: flex; align-items: center; gap: 5px; font-size: 13px; color: var(--accent); margin-top: 2px; }

@@ -26,6 +26,24 @@ const STORE = 'trainingsapp.v1';
   ok((await page.locator('.active-plan').innerText()).includes('Ganzkörperplan'), '1 Aktiver Plan angezeigt');
   ok(await page.locator('#tabbar').count() === 0, '1 Keine Tab-Leiste mehr');
   await shot(page, '1-start');
+
+  // 1b. Squats und Kreuzheben im Wechsel
+  { const pid = (await store()).plans[0].id;
+    await go('#/plan/' + pid);
+    ok(await page.locator('.alt-tag').count() === 2 && (await page.locator('.alt-tag').first().innerText()).includes('im Wechsel mit Kreuzheben'), 'Wechsel: im Plan markiert');
+    await go('#/coach');
+    ok((await page.locator('.cc-checks').innerText()).includes('Squats und Kreuzheben im Wechsel'), 'Wechsel: Plan-Check grün');
+    await go(''); await page.click('.tile-main'); await page.waitForSelector('.ex-card');
+    const hs = () => page.evaluate(() => [...document.querySelectorAll('.ex-card h3')].map(e => e.textContent));
+    ok((await hs()).includes('Squats') && !(await hs()).includes('Kreuzheben'), 'Wechsel: erstes Training nur Squats');
+    await page.click('[data-act=alt-switch]'); await page.waitForTimeout(150);
+    const kc = page.locator('.ex-card:not(.superset)', { has: page.locator('h3', { hasText: 'Kreuzheben' }) });
+    ok(!(await hs()).includes('Squats') && await kc.locator('input[data-f=w]').evaluateAll(els => els.map(e => e.value).join('/')) === '42,5/42,5/42,5', 'Wechsel: heute Kreuzheben, kg vorausgefüllt');
+    await page.click('[data-act=alt-switch]'); await page.waitForTimeout(150);
+    ok((await hs()).includes('Squats'), 'Wechsel: zurück zu Squats');
+    // Für die folgenden Tests: Plan ohne Wechsel, offenes Training verwerfen
+    await page.evaluate(k => { const d = JSON.parse(localStorage.getItem(k)); d.sessions = d.sessions.filter(x => x.status === 'done'); d.plans[0].exercises.forEach(e => { e.alt = null; }); localStorage.setItem(k, JSON.stringify(d)); }, STORE);
+    await go(''); await page.reload(); }
   await page.click('.tile >> text=Trainingspläne'); await page.waitForSelector('.plan-card');
   ok(await page.locator('.topbar .back').count() === 1, '1 Zurück-Button vorhanden');
   ok(await page.locator('.plan-card').first().locator('.body-svg').count() === 2, 'Körperansicht vorne und hinten beim Plan');
@@ -317,7 +335,7 @@ const STORE = 'trainingsapp.v1';
   let err3 = 0; p3.on('pageerror', e => { console.log('PAGEERROR', e.message); err3++; });
   await p3.goto(URL); await p3.evaluate(() => localStorage.clear()); await p3.reload(); await p3.waitForSelector('.tile');
   await p3.evaluate(k => {
-    const L = window.Logic, d = L.freshDb(), plan = d.plans[0], t = L.todayISO();
+    const L = window.Logic, d = L.freshDb(), plan = d.plans[0], t = L.todayISO(); plan.exercises.forEach(e => { e.alt = null; });
     d.sessions[0].date = L.addDaysISO(t, -21);
     const rows = { 'Squats': i => [[10, 12], [10, 12], [10, 8]], 'Kreuzheben': i => [[45 - (i > 2 ? 2.5 : 0), 12 - i], [45, 9]], 'Latziehen': i => [[45 + 2.5 * i, 12], [45, 12], [45, 10]] };
     for (let i = 1; i <= 5; i++) {
@@ -417,7 +435,7 @@ const STORE = 'trainingsapp.v1';
   await p2.evaluate(([k, d]) => localStorage.setItem(k, JSON.stringify(d)), [STORE, v1]);
   await p2.reload(); await p2.waitForSelector('.tile');
   const d2 = await p2.evaluate(k => JSON.parse(localStorage.getItem(k)), STORE);
-  ok(err2 === 0 && d2.version === 16 && d2.sessions.some(s => s.id === 'old1'), '8 Version-1-Daten laden ohne Fehler, alte Trainings erhalten');
+  ok(err2 === 0 && d2.version === 17 && d2.sessions.some(s => s.id === 'old1'), '8 Version-1-Daten laden ohne Fehler, alte Trainings erhalten');
   await p2.goto(URL + '#/fortschritt'); await p2.waitForSelector('.prow');
   ok(await p2.locator('h2', { hasText: 'Weitere Übungen' }).count() === 1, '8 Alte Übungen bleiben als „Weitere Übungen“ erreichbar');
   await p2.goto(URL + '#/fortschritt/uebung/latziehen'); await p2.waitForSelector('.hist');

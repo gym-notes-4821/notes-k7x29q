@@ -148,14 +148,77 @@ function defaultPlan() {
 }
 function snapshotEx(pe) {
   return { slotId: pe.id, name: pe.name, key: normKey(pe.name), group: pe.group || null, perDumbbell: !!pe.perDumbbell,
-    guide: pe.guide ?? null, rest: pe.rest ?? defaultRest(pe.name), repMin: repRange(pe)[0], repMax: repRange(pe)[1], targetSets: pe.sets, skipped: false, sets: Array.from({ length: pe.sets }, () => ({ w: null, r: null })) };
+    guide: pe.guide ?? null, rest: pe.rest ?? defaultRest(pe.name), repMin: repRange(pe)[0], repMax: repRange(pe)[1], targetSets: pe.sets, alt: pe.alt || null, skipped: false, sets: Array.from({ length: pe.sets }, () => ({ w: null, r: null })) };
 }
-function newSession(plan, date) {
+/** Neues Training. Von Übungen im Wechsel (gleiches „alt“) kommt nur die dran, die an der Reihe ist. */
+function newSession(plan, date, d = db) {
+  const due = dueAltIds(plan, d);
   return { id: uid(), planId: plan.id, planName: plan.name, date: date || todayISO(), createdAt: Date.now(),
-    finishedAt: null, status: 'active', exercises: plan.exercises.map(snapshotEx) };
+    finishedAt: null, status: 'active', exercises: plan.exercises.filter(e => !e.alt || due.has(e.id)).map(snapshotEx) };
+}
+/* ---------------- Übungen im Wechsel ---------------- */
+/** Wechselpaare eines Plans: { alt: [Übungen in Planreihenfolge] } – nur Gruppen mit mindestens 2 Übungen. */
+function altGroups(plan) {
+  const g = {};
+  for (const e of plan.exercises) if (e.alt) (g[e.alt] = g[e.alt] || []).push(e);
+  for (const k of Object.keys(g)) if (g[k].length < 2) delete g[k];
+  return g;
+}
+/** Anteil, mit dem eine Übung in ein durchschnittliches Training eingeht (Wechselpaar: ½). */
+function altShare(plan, e) { const g = e.alt && altGroups(plan)[e.alt]; return g ? 1 / g.length : 1; }
+/**
+ * Welche Übung jedes Wechselpaares ist dran? Die, die am längsten nicht gemacht wurde
+ * (nie gemacht zählt als am längsten); bei Gleichstand die erste im Plan.
+ */
+function dueAltIds(plan, d = db) {
+  const ids = new Set();
+  for (const e of plan.exercises) if (!e.alt) ids.add(e.id);
+  const groups = altGroups(plan);
+  for (const e of plan.exercises) if (e.alt && !groups[e.alt]) ids.add(e.id); // einzelnes „alt“ ohne Partner: normal
+  const sessions = d ? d.sessions.filter(x => x.status === 'done' && x.kind !== 'baseline').sort(sessionOrder) : [];
+  for (const members of Object.values(groups)) {
+    const lastIdx = members.map(m => {
+      const k = normKey(m.name);
+      for (let i = sessions.length - 1; i >= 0; i--)
+        if (sessions[i].exercises.some(x => sameKeyIn(d, x.key, k) && !x.skipped && x.sets.some(isWorkSet))) return i;
+      return -1;
+    });
+    let best = 0;
+    lastIdx.forEach((v, i) => { if (v < lastIdx[best]) best = i; });
+    ids.add(members[best].id);
+  }
+  return ids;
+}
+/** Die nächste Übung aus dem Wechselpaar (für „stattdessen …“). */
+function altPartner(plan, ex) {
+  const g = ex.alt && altGroups(plan)[ex.alt];
+  if (!g) return null;
+  const i = g.findIndex(e => normKey(e.name) === ex.key || e.id === ex.slotId);
+  return g[(i + 1) % g.length];
+}
+/** Im Training eine Wechselübung gegen ihren Partner tauschen (nur solange für sie nichts eingetragen ist). */
+function switchAlt(session, i, plan) {
+  const ex = session.exercises[i], next = ex && plan && altPartner(plan, ex);
+  if (!next || ex.sets.some(x => x.r != null)) return null;
+  const wasUntouched = session.prefill && isUntouched(session);
+  const tmp = { ...session, exercises: [snapshotEx(next)] };
+  prefillWeights(tmp);
+  session.exercises[i] = tmp.exercises[0];
+  if (wasUntouched) session.prefill = weightSignature(session);
+  return session.exercises[i];
+}
+/** Zwei Übungen eines Plans zum Wechselpaar verbinden (other = null: Wechsel auflösen). */
+function setAlt(plan, e, other) {
+  const old = e.alt;
+  e.alt = null;
+  if (old) { const rest = plan.exercises.filter(x => x.alt === old); if (rest.length < 2) rest.forEach(x => { x.alt = null; }); }
+  if (!other || other === e) return;
+  other.alt = other.alt || ('w' + uid().slice(0, 6));
+  e.alt = other.alt;
+  e.group = null; other.group = null; // Wechselübungen stehen nicht im Supersatz
 }
 function baselineSession(plan, date) {
-  const s = newSession(plan, date);
+  const s = { ...newSession(plan, date, null), exercises: plan.exercises.map(snapshotEx) };
   s.id = 'startwerte-' + uid(); s.kind = 'baseline'; s.status = 'done'; s.finishedAt = s.createdAt;
   s.exercises.forEach((ex, i) => { const [, w, reps] = START_VALUES[i]; ex.sets = reps.map(r => ({ w, r })); });
   return s;
@@ -165,7 +228,10 @@ function freshDb(keepDropped) {
   const plan = defaultPlan();
   const d = { version: DATA_VERSION, plans: [plan], sessions: [baselineSession(plan)], activePlanId: plan.id, lastExport: null, settings: { sound: true, weeklyGoal: 3, maxTestEvery: 28 }, notes: {}, maxTests: [], profile: {}, weights: [] };
   // Gestrichene Übungen (siehe Migration) gar nicht erst anlegen
-  if (!keepDropped) for (const k of DROPPED) { dropFromStartPlan(d, k); d.sessions[0].exercises = d.sessions[0].exercises.filter(e => e.key !== k); }
+  if (!keepDropped) {
+    for (const k of DROPPED) { dropFromStartPlan(d, k); d.sessions[0].exercises = d.sessions[0].exercises.filter(e => e.key !== k); }
+    altInStartPlan(d, ['squats', 'kreuzheben']);
+  }
   return d;
 }
 const DROPPED = ['schulterdrücken'];
@@ -210,6 +276,14 @@ function dropFromStartPlan(d, key) {
     if (wasUntouched) s.prefill = weightSignature(s);
   }
 }
+/** Übungen des Standardplans zum Wechselpaar machen. Ein schon geöffnetes Training bleibt, wie es ist. */
+function altInStartPlan(d, keys) {
+  const plan = d.plans.find(p => p.id === START_PLAN_ID);
+  if (!plan) return;
+  const members = keys.map(k => plan.exercises.find(e => sameKeyIn(d, normKey(e.name), k)));
+  if (members.some(m => !m || m.group || m.alt)) return; // Plan wurde umgebaut – nicht anfassen
+  members.forEach(m => { m.alt = 'sk'; });
+}
 /** Schlüsselvergleich während der Migration (d ist dort noch nicht als db gesetzt). */
 function sameKeyIn(d, a, b) {
   const r = d.renames || {}, c = k => { const seen = new Set(); while (r[k] && !seen.has(k)) { seen.add(k); k = r[k]; } return k; };
@@ -236,7 +310,7 @@ function renameInStartPlan(d, oldName, newName) {
   }
 }
 const validDb = d => !!d && Array.isArray(d.plans) && Array.isArray(d.sessions);
-const DATA_VERSION = 16;
+const DATA_VERSION = 17;
 /** Bringt Daten beliebiger älterer Version auf die aktuelle Version. Selbst eingetragene Trainings bleiben unverändert. */
 function migrate(input) {
   if (!validDb(input)) throw new Error('Ungültiges Datenformat');
@@ -438,6 +512,11 @@ function migrate(input) {
     // Version 16: Schulterdrücken gestrichen (linke Schulter schonen) – vordere Schulter über Bankdrücken, seitliche/hintere über Seitheben
     dropFromStartPlan(d, 'schulterdrücken');
     d.version = 16;
+  }
+  if (d.version < 17) {
+    // Version 17: Squats und Kreuzheben im Wechsel (unteren Rücken entlasten)
+    altInStartPlan(d, ['squats', 'kreuzheben']);
+    d.version = 17;
   }
   if (!d.plans.some(p => p.id === d.activePlanId)) d.activePlanId = d.plans[0] ? d.plans[0].id : null;
   return d;
@@ -1104,7 +1183,9 @@ function exerciseState(key) {
 /** Geschätzte Trainingsdauer in Minuten (Arbeitszeit ca. 40 s pro Satz, Pausen laut Plan, 10 min Aufwärmen). */
 function estimateMinutes(plan) {
   let sec = 600;
-  for (const b of blocks(plan.exercises)) {
+  const groups = altGroups(plan), firstOf = new Set(Object.values(groups).map(g => g[0].id));
+  const exs = plan.exercises.filter(e => !e.alt || !groups[e.alt] || firstOf.has(e.id)); // ein typisches Training
+  for (const b of blocks(exs)) {
     if (!b.group) { const e = b.items[0].ex; sec += e.sets * (40 + restOf(e)); continue; }
     const rounds = Math.max(...b.items.map(i => i.ex.sets));
     sec += rounds * (b.items.length * 40 + Math.max(...b.items.map(i => restOf(i.ex))));
@@ -1126,9 +1207,10 @@ function coachReport(plan, refISO = todayISO()) {
   let push = 0, pull = 0;
   for (const e of plan.exercises) {
     const m = musclesOf(e.name) || {};
-    if (m.chest === 1 || (m.shoulders === 1 && m.triceps)) push += e.sets;
-    else if (m.lats === 1 || m.upperback === 1 || m.reardelts === 1) pull += e.sets;
+    if (m.chest === 1 || (m.shoulders === 1 && m.triceps)) push += e.sets * altShare(plan, e);
+    else if (m.lats === 1 || m.upperback === 1 || m.reardelts === 1) pull += e.sets * altShare(plan, e);
   }
+  push = Math.round(push); pull = Math.round(pull);
   const load = planMuscleLoad(plan).load;
   const weak = MUSCLES.filter(([id]) => muscleLevel(load[id]) <= 1).map(([, n]) => n);
   // Regelmäßigkeit: letzte 4 Kalenderwochen inkl. der aktuellen
@@ -1231,7 +1313,7 @@ function planMuscleLoad(plan) {
   for (const e of plan.exercises) {
     const m = musclesOf(e.name);
     if (!m) { unknown.push(e.name); continue; }
-    for (const [id, f] of Object.entries(m)) load[id] = (load[id] || 0) + f * (e.sets || 0);
+    for (const [id, f] of Object.entries(m)) load[id] = (load[id] || 0) + f * (e.sets || 0) * altShare(plan, e);
   }
   return { load, unknown };
 }
@@ -1251,7 +1333,7 @@ const api = {
   DEFAULT_REPS, defaultReps, repRange, progression, suggestIncrease,
   EXPERIENCE, BODY_TYPES, weeklyCap, currentAge, latestWeight, logWeight, bmi, weightTrend, profileHints,
   PAIN_AREAS, painName, painExercises, painReport, timeOfDay, sessionScore, contextPatterns, patternText, CONTEXT,
-  maxCategory, maxRestBefore, MAX_REPS, currentE1, maxTestPlan, maxTestState, newMaxTest, maxTestHistory, maxTestDue, MUSCLES, musclesOf, planMuscleLoad, muscleLevel, prefillWeights, isUntouched,
+  altGroups, altShare, dueAltIds, altPartner, switchAlt, setAlt, maxCategory, maxRestBefore, MAX_REPS, currentE1, maxTestPlan, maxTestState, newMaxTest, maxTestHistory, maxTestDue, MUSCLES, musclesOf, planMuscleLoad, muscleLevel, prefillWeights, isUntouched,
 };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else root.Logic = api;

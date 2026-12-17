@@ -535,7 +535,7 @@ function singleCard(s, ex, i) {
   const prev = previousEntry(ex.key, s), prevSets = prev ? prev.ex.sets.filter(L.isWorkSet) : [];
   let w = 0;
   const rows = ex.sets.map((set, j) => {
-    if (set.warm) return `<div class="set-row single warm ${isValidSet(set) ? 'complete' : ''}"><button class="no warm-no" data-act="del-warm" data-ex="${i}" data-set="${j}" aria-label="Aufwärmsatz entfernen">A</button>${inputs(i, j, set, 'Wdh.')}<span class="prev-empty small">Aufwärmen</span></div>`;
+    if (set.warm) return `<div class="set-row single warm ${isValidSet(set) ? 'complete' : ''}"><button class="no warm-no" data-act="del-warm" data-ex="${i}" data-set="${j}" aria-label="Aufwärmsatz entfernen">A</button>${inputs(i, j, set, '8–10')}<span class="prev-empty small">Aufwärmen${set.auto ? ' · 50 %' : ''}</span></div>`;
     const p = prevSets[w++];
     return `<div class="set-row single ${isValidSet(set) ? 'complete' : ''}"><span class="no">${w}</span>${inputs(i, j, set, rangeOf(ex).join('–'))}${prevCellFor(i, j, p)}</div>`;
   }).join('');
@@ -1054,7 +1054,7 @@ function viewPlans() {
   return h;
 }
 function planExRow(p, e, idx, inGroup, first, last, canLink) {
-  const info = [`${e.sets} Sätze`, `${L.repRange(e).join('–')} Wdh.`, e.guide != null ? `${fmtNum(e.guide)} kg` : null, e.perDumbbell ? 'pro Hantel' : null].filter(Boolean).join(' · ');
+  const info = [`${e.sets} Sätze`, `${L.repRange(e).join('–')} Wdh.`, e.guide != null ? `${fmtNum(e.guide)} kg` : null, e.perDumbbell ? 'pro Hantel' : null, e.warmup && !e.group ? '+ Aufwärmsatz' : null].filter(Boolean).join(' · ');
   const vs = e.alt && L.altVariants(p)[e.alt], own = vs && vs.find(v => v.includes(e));
   const mixed = e.group && p.exercises.some(x => x.group === e.group && (x.alt || null) + (x.altVar || '') !== (e.alt || null) + (e.altVar || ''));
   const partner = vs && !e.group ? 'im Wechsel mit ' + vs.filter(v => !v.includes(e)).map(v => variantLabel(v, p)).join(', ')
@@ -1106,6 +1106,7 @@ function viewSlotEdit(pid, eid) {
     <label class="field"><span>${e.group ? `Pause nach jeder Runde in Sekunden (gilt für den ganzen Supersatz ${esc(e.group)})` : 'Pause nach jedem Satz in Sekunden'}</span>
       <input data-slot="rest" inputmode="numeric" pattern="[0-9]*" value="${L.restOf(e)}"></label>
     <label class="check"><input type="checkbox" data-slot="perDumbbell" ${e.perDumbbell ? 'checked' : ''}> Kurzhantel – Gewicht pro Hantel</label>
+    ${e.group ? '' : `<label class="check"><input type="checkbox" data-slot="warmup" ${e.warmup ? 'checked' : ''}> Mit Aufwärmsatz (50 % des Arbeitsgewichts)</label>`}
     <label class="field" style="margin-top:8px"><span>Supersatz</span><select data-slot="group">
       <option value="">Kein Supersatz (Einzelübung)</option>
       ${groups.map(g => `<option value="${esc(g)}" ${e.group === g ? 'selected' : ''}>Supersatz ${esc(g)}</option>`).join('')}</select></label>
@@ -1227,11 +1228,13 @@ $app.addEventListener('change', ev => {
     const s = currentSession(), i = +t.dataset.ex, ex = s.exercises[i], w = ex.sets[+t.dataset.set].w;
     const old = t.dataset.before === '' || t.dataset.before == null ? null : parseFloat(t.dataset.before);
     t.dataset.before = w ?? '';
+    if (ex.sets[+t.dataset.set].warm) { delete ex.sets[+t.dataset.set].auto; save(); return; } // von Hand geändert: nicht mehr mitführen, nicht weitergeben
     if (w == null) return;
     for (let j = +t.dataset.set + 1; j < ex.sets.length; j++) {
       const x = ex.sets[j];
       if (x.r == null && (x.w == null || x.w === old)) { x.w = w; setInput(i, j, 'w', w); }
     }
+    if (L.syncWarm(ex)) ex.sets.forEach((x, j) => { if (x.warm) setInput(i, j, 'w', x.w); });
     save(); return;
   }
   if (t.dataset.act === 'import') { importFile(t.files[0]); t.value = ''; return; }
@@ -1247,6 +1250,7 @@ $app.addEventListener('change', ev => {
     return;
   }
   if (t.dataset.slot === 'perDumbbell') { currentSlot(p).perDumbbell = t.checked; save(); }
+  if (t.dataset.slot === 'warmup') { currentSlot(p).warmup = t.checked; save(); toast(t.checked ? 'Ab dem nächsten Training mit Aufwärmsatz' : 'Kein Aufwärmsatz mehr'); }
   if (t.dataset.slot === 'alt') {
     if (t.value === 'keep') return;
     const e = currentSlot(p), o = p.exercises.find(x => x.id === t.value) || null;
@@ -1307,12 +1311,11 @@ $app.addEventListener('click', ev => {
       if (nx) { save(); rerenderKeepScroll(); toast(`Heute ${variantLabel(nx, getPlan(s.planId))}`); }
       break;
     }
-    case 'take-all': fillFromPrev(s, +b.dataset.ex); save(); rerenderKeepScroll(); toast('Werte vom letzten Mal übernommen'); break;
+    case 'take-all': fillFromPrev(s, +b.dataset.ex); L.syncWarm(s.exercises[+b.dataset.ex]); save(); rerenderKeepScroll(); toast('Werte vom letzten Mal übernommen'); break;
     case 'take-group': s.exercises.forEach((e, i) => { if (e.group === b.dataset.group) fillFromPrev(s, i); }); save(); rerenderKeepScroll(); toast('Supersatz vorbefüllt'); break;
     case 'skip': ex.skipped = true; save(); rerenderKeepScroll(); break;
     case 'add-warm': {
-      const first = ex.sets.find(x => !x.warm && x.w != null), step = ex.perDumbbell ? 1 : 2.5;
-      const w = first ? Math.max(step, Math.round(first.w * 0.5 / step) * step) : null;
+      const first = ex.sets.find(x => !x.warm && x.w != null), w = first ? L.warmWeight(first.w, ex.perDumbbell) : null;
       const at = ex.sets.findIndex(x => !x.warm);
       ex.sets.splice(at < 0 ? 0 : at, 0, { w, r: null, warm: true });
       save(); rerenderKeepScroll(); toast('Aufwärmsatz hinzugefügt – zählt nicht in den Vergleich'); break;
@@ -1357,7 +1360,7 @@ $app.addEventListener('click', ev => {
       L.logWeight(todayISO(), v); save(); rerenderKeepScroll(); toast(`${fmtNum(v)} kg gespeichert`); break;
     }
     case 'prof-wdel': if (!confirm('Diesen Gewichtseintrag löschen?')) return; L.logWeight(b.dataset.date, null); save(); rerenderKeepScroll(); break;
-    case 'sug-apply': { const w = parseFloat(b.dataset.w); ex.sets.forEach(x => { if (!x.warm && x.r == null) x.w = w; }); save(); rerenderKeepScroll(); toast(`${ex.name}: heute ${fmtNum(w)} kg`); break; }
+    case 'sug-apply': { const w = parseFloat(b.dataset.w); ex.sets.forEach(x => { if (!x.warm && x.r == null) x.w = w; }); L.syncWarm(ex); save(); rerenderKeepScroll(); toast(`${ex.name}: heute ${fmtNum(w)} kg`); break; }
     case 'feel': {
       const v = b.dataset.v; ex.feel = ex.feel === v ? undefined : v; save(); refreshFeel(s, +b.dataset.ex);
       if (ex.feel) toast(`${ex.name}: ${FEEL_UI[v][1]}`);

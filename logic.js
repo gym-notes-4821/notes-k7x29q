@@ -147,8 +147,22 @@ function defaultPlan() {
   };
 }
 function snapshotEx(pe) {
+  const warm = !!pe.warmup && !pe.group;
   return { slotId: pe.id, name: pe.name, key: normKey(pe.name), group: pe.group || null, perDumbbell: !!pe.perDumbbell,
-    guide: pe.guide ?? null, rest: pe.rest ?? defaultRest(pe.name), repMin: repRange(pe)[0], repMax: repRange(pe)[1], targetSets: pe.sets, alt: pe.alt || null, altVar: pe.altVar || null, skipped: false, sets: Array.from({ length: pe.sets }, () => ({ w: null, r: null })) };
+    guide: pe.guide ?? null, rest: pe.rest ?? defaultRest(pe.name), repMin: repRange(pe)[0], repMax: repRange(pe)[1], targetSets: pe.sets, alt: pe.alt || null, altVar: pe.altVar || null, skipped: false,
+    sets: [...(warm ? [{ w: null, r: null, warm: true, auto: true }] : []), ...Array.from({ length: pe.sets }, () => ({ w: null, r: null }))] };
+}
+/* ---------------- Aufwärmsatz ---------------- */
+const WARM_PCT = 0.5;
+/** Gewicht des Aufwärmsatzes: 50 % des Arbeitsgewichts, auf die übliche Steigerung gerundet. */
+const warmWeight = (w, perDumbbell) => { if (w == null) return null; const step = perDumbbell ? 1 : 2.5; return Math.max(step, Math.round(w * WARM_PCT / step) * step); };
+/** Automatischen Aufwärmsatz an das erste Arbeitsgewicht anpassen (solange er nicht von Hand geändert oder schon gemacht wurde). */
+function syncWarm(ex) {
+  const first = ex.sets.find(x => !x.warm), wu = ex.sets.find(x => x.warm && x.auto && x.r == null);
+  if (!wu) return false;
+  const w = warmWeight(first ? first.w : null, ex.perDumbbell);
+  if (w === wu.w) return false;
+  wu.w = w; return true;
 }
 /** Neues Training. Von Übungen im Wechsel (gleiches „alt“) kommt nur die dran, die an der Reihe ist. */
 function newSession(plan, date, d = db) {
@@ -268,11 +282,24 @@ function freshDb(keepDropped) {
     for (const [o, n, pd] of REPLACED.concat([['butterfly mit kurzhanteln', INCLINE, true]])) { replaceInStartPlan(d, o, n, !!pd); const b = d.sessions[0].exercises.find(x => x.key === o); if (b) Object.assign(b, { name: n, key: normKey(n), guide: null, perDumbbell: !!pd, sets: b.sets.map(() => ({ w: null, r: null })) }); }
     daysInStartPlan(d);
     shoulderEveryDay(d);
+    warmupInStartPlan(d);
   }
   return d;
 }
 const DROPPED = ['schulterdrücken'];
 const INCLINE = 'Schrägbankdrücken mit Kurzhanteln';
+/** Übungen, die im Standardplan mit einem Aufwärmsatz (50 %) beginnen – die ersten drei jedes Trainings. */
+const WARMUP_KEYS = ['squats', 'kreuzheben', 'latziehen', 'bankdrücken mit kurzhanteln'];
+/** Version 22: Aufwärmsatz bei den ersten drei Übungen, Schrägbankdrücken mit 3 Sätzen. Offene Trainings bleiben. */
+function warmupInStartPlan(d) {
+  const plan = d.plans.find(p => p.id === START_PLAN_ID);
+  if (!plan) return;
+  for (const e of plan.exercises) {
+    const k = normKey(e.name);
+    if (WARMUP_KEYS.some(w => sameKeyIn(d, k, w)) && !e.group) e.warmup = true;
+    if (sameKeyIn(d, k, normKey(INCLINE)) && e.sets === 2) e.sets = 3;
+  }
+}
 
 /* ---------------- Migration ---------------- */
 /**
@@ -398,7 +425,7 @@ function renameInStartPlan(d, oldName, newName) {
   }
 }
 const validDb = d => !!d && Array.isArray(d.plans) && Array.isArray(d.sessions);
-const DATA_VERSION = 21;
+const DATA_VERSION = 22;
 /** Bringt Daten beliebiger älterer Version auf die aktuelle Version. Selbst eingetragene Trainings bleiben unverändert. */
 /** upTo: nur bis zu dieser Version migrieren (für Tests einzelner Schritte). */
 function migrate(input, upTo = DATA_VERSION) {
@@ -628,6 +655,11 @@ function migrate(input, upTo = DATA_VERSION) {
     replaceInStartPlan(d, 'butterfly am turm', INCLINE, true);
     d.version = 21;
   }
+  if (d.version < 22 && 22 <= upTo) {
+    // Version 22: Aufwärmsatz (50 %) bei den ersten drei Übungen, Schrägbankdrücken mit 3 Sätzen
+    warmupInStartPlan(d);
+    d.version = 22;
+  }
   if (!d.plans.some(p => p.id === d.activePlanId)) d.activePlanId = d.plans[0] ? d.plans[0].id : null;
   return d;
 }
@@ -688,11 +720,15 @@ function prefillWeights(session) {
   for (const ex of session.exercises) {
     const prev = previousEntry(ex.key, session);
     const ws = prev ? prev.ex.sets.filter(isWorkSet).map(x => x.w) : [];
-    ex.sets.forEach((set, j) => {
+    let j = 0;
+    ex.sets.forEach(set => {
+      if (set.warm) return;
+      const k = j++;
       if (set.w != null || set.r != null) return;
-      const w = ws.length ? ws[Math.min(j, ws.length - 1)] : ex.guide;
+      const w = ws.length ? ws[Math.min(k, ws.length - 1)] : ex.guide;
       if (w != null) set.w = w;
     });
+    syncWarm(ex);
   }
   session.prefill = weightSignature(session);
   return session;
@@ -1295,13 +1331,13 @@ function exerciseState(key) {
   if (since === 0) return { ...base, state: 'up' };
   return { ...base, state: 'ok' };
 }
-/** Geschätzte Trainingsdauer in Minuten (Arbeitszeit ca. 40 s pro Satz, Pausen laut Plan, 10 min Aufwärmen). */
+/** Geschätzte Trainingsdauer in Minuten (Arbeitszeit ca. 40 s pro Satz, Pausen laut Plan, Aufwärmsätze, 10 min Aufwärmen). */
 function estimateMinutes(plan) {
   let sec = 600;
   const vs = altVariants(plan), first = new Set(Object.values(vs).flatMap(v => v[0].map(e => e.id)));
   const exs = plan.exercises.filter(e => !e.alt || !vs[e.alt] || first.has(e.id)); // ein typisches Training
   for (const b of blocks(exs)) {
-    if (!b.group) { const e = b.items[0].ex; sec += e.sets * (40 + restOf(e)); continue; }
+    if (!b.group) { const e = b.items[0].ex; sec += e.sets * (40 + restOf(e)) + (e.warmup ? 40 + Math.min(60, restOf(e)) : 0); continue; }
     const rounds = Math.max(...b.items.map(i => i.ex.sets));
     sec += rounds * (b.items.length * 40 + Math.max(...b.items.map(i => restOf(i.ex))));
   }
@@ -1448,7 +1484,7 @@ const api = {
   DEFAULT_REPS, defaultReps, repRange, progression, suggestIncrease,
   EXPERIENCE, BODY_TYPES, weeklyCap, currentAge, latestWeight, logWeight, bmi, weightTrend, profileHints,
   PAIN_AREAS, painName, painExercises, painReport, timeOfDay, sessionScore, contextPatterns, patternText, CONTEXT,
-  altGroups, altVariants, altShare, dueAltIds, altNext, altPartner, switchAlt, setAlt, maxCategory, maxExercises, maxRestBefore, MAX_REPS, currentE1, maxTestPlan, maxTestState, newMaxTest, maxTestHistory, maxTestDue, MUSCLES, musclesOf, planMuscleLoad, muscleLevel, prefillWeights, isUntouched,
+  altGroups, altVariants, altShare, dueAltIds, altNext, altPartner, switchAlt, setAlt, maxCategory, maxExercises, warmWeight, syncWarm, maxRestBefore, MAX_REPS, currentE1, maxTestPlan, maxTestState, newMaxTest, maxTestHistory, maxTestDue, MUSCLES, musclesOf, planMuscleLoad, muscleLevel, prefillWeights, isUntouched,
 };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else root.Logic = api;

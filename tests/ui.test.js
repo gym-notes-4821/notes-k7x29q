@@ -43,17 +43,26 @@ const STORE = 'trainingsapp.v1';
     ok((await page.locator('[data-act=alt-switch]').first().innerText()).includes('Kreuzheben + Hammercurls, Trizeps am Turm 2, Seitbeugen mit Kurzhantel'), 'Tausch-Knopf nennt den ganzen Tag');
     await page.click('[data-act=alt-switch]'); await page.waitForTimeout(150);
     const kc = page.locator('.ex-card:not(.superset)', { has: page.locator('h3', { hasText: 'Kreuzheben' }) });
-    ok(await ssN() === 'Hammercurls,Trizeps am Turm 2,Seitheben,Vorgebeugtes Seitheben,Seitbeugen mit Kurzhantel' && !(await hs()).includes('Squats') && await kc.locator('input[data-f=w]').evaluateAll(els => els.map(e => e.value).join('/')) === '42,5/42,5/42,5', 'Wechsel: heute Kreuzheben, kg vorausgefüllt');
+    ok(await ssN() === 'Hammercurls,Trizeps am Turm 2,Seitheben,Vorgebeugtes Seitheben,Seitbeugen mit Kurzhantel' && !(await hs()).includes('Squats') && await kc.locator('input[data-f=w]').evaluateAll(els => els.map(e => e.value).join('/')) === '22,5/42,5/42,5/42,5', 'Wechsel: heute Kreuzheben, kg vorausgefüllt (mit Aufwärmsatz 50 %)');
     await page.click('[data-act=alt-switch]'); await page.waitForTimeout(150);
     ok((await hs()).includes('Squats'), 'Wechsel: zurück zu Squats');
+    // Aufwärmsatz bei den ersten drei Übungen
+    const latC = page.locator('.ex-card:not(.superset)', { has: page.locator('h3', { hasText: 'Latziehen' }) });
+    ok(await latC.locator('.set-row.warm').count() === 1 && (await latC.locator('.set-row.warm').innerText()).includes('50 %') && await latC.locator('input[data-f=w]').evaluateAll(els => els.map(e => e.value).join('/')) === '22,5/45/45/45', 'Aufwärmsatz Latziehen: 22,5 kg (50 %)');
+    ok(await page.locator('.ex-card:not(.superset)', { has: page.locator('h3', { hasText: 'Rudern sitzend' }) }).locator('.set-row.warm').count() === 0, 'Rudern ohne Aufwärmsatz');
+    await latC.locator('input[data-f=w]').nth(1).fill('50'); await latC.locator('input[data-f=w]').nth(1).blur(); await page.waitForTimeout(150);
+    ok(await latC.locator('input[data-f=w]').evaluateAll(els => els.map(e => e.value).join('/')) === '25/50/50/50', 'Aufwärmsatz zieht mit dem Arbeitsgewicht mit');
+    await latC.locator('input[data-f=w]').first().fill('20'); await latC.locator('input[data-f=w]').first().blur(); await page.waitForTimeout(150);
+    ok(await latC.locator('input[data-f=w]').evaluateAll(els => els.map(e => e.value).join('/')) === '20/50/50/50', 'von Hand geändertes Aufwärmgewicht wird nicht weitergegeben');
+    ok((await page.locator('.ex-card:not(.superset)', { has: page.locator('h3', { hasText: 'Schrägbankdrücken' }) }).locator('.set-row').count()) === 3, 'Schrägbankdrücken mit 3 Sätzen');
     // Für die folgenden Tests: Plan ohne Wechsel, offenes Training verwerfen
-    await page.evaluate(k => { const d = JSON.parse(localStorage.getItem(k)); d.sessions = d.sessions.filter(x => x.status === 'done'); d.plans[0].exercises.forEach(e => { e.alt = null; e.altVar = null; });
+    await page.evaluate(k => { const d = JSON.parse(localStorage.getItem(k)); d.sessions = d.sessions.filter(x => x.status === 'done'); d.plans[0].exercises.forEach(e => { e.alt = null; e.altVar = null; e.warmup = false; });
       // bisherige Aufteilung in Supersatz A und B
       const ss = [['Bizepscurls', 'A'], ['Trizeps am Turm 1', 'A'], ['Seitheben', 'A'], ['Crunches auf dem Boden', 'A'], ['Hammercurls', 'B'], ['Trizeps am Turm 2', 'B'], ['Vorgebeugtes Seitheben', 'B'], ['Seitbeugen mit Kurzhantel', 'B']];
       const ex = d.plans[0].exercises, sse = ss.map(([n, g]) => Object.assign(ex.find(e => e.name === n), { group: g }));
       d.plans[0].exercises = [...ex.filter(e => !sse.includes(e)), ...sse];
       // bisheriger Butterfly mit Kurzhanteln (Startwerte 12,5 kg) – die folgenden Tests nutzen ihn als Beispiel
-      const bf = d.plans[0].exercises.find(e => e.name === 'Schrägbankdrücken mit Kurzhanteln'); Object.assign(bf, { name: 'Butterfly mit Kurzhanteln', guide: 12.5, perDumbbell: true, repMin: 10, repMax: 15, rest: 60 });
+      const bf = d.plans[0].exercises.find(e => e.name === 'Schrägbankdrücken mit Kurzhanteln'); Object.assign(bf, { name: 'Butterfly mit Kurzhanteln', guide: 12.5, perDumbbell: true, repMin: 10, repMax: 15, rest: 60, sets: 2 });
       const bb = d.sessions[0].exercises.find(e => e.name === 'Schrägbankdrücken mit Kurzhanteln'); Object.assign(bb, { name: 'Butterfly mit Kurzhanteln', key: 'butterfly mit kurzhanteln', guide: 12.5, perDumbbell: true, sets: [12, 11, 9].map(r => ({ w: 12.5, r })) }); localStorage.setItem(k, JSON.stringify(d)); }, STORE);
     await go(''); await page.reload(); }
   await page.click('.tile >> text=Trainingspläne'); await page.waitForSelector('.plan-card');
@@ -447,7 +456,7 @@ const STORE = 'trainingsapp.v1';
   await p2.evaluate(([k, d]) => localStorage.setItem(k, JSON.stringify(d)), [STORE, v1]);
   await p2.reload(); await p2.waitForSelector('.tile');
   const d2 = await p2.evaluate(k => JSON.parse(localStorage.getItem(k)), STORE);
-  ok(err2 === 0 && d2.version === 21 && d2.sessions.some(s => s.id === 'old1'), '8 Version-1-Daten laden ohne Fehler, alte Trainings erhalten');
+  ok(err2 === 0 && d2.version === 22 && d2.sessions.some(s => s.id === 'old1'), '8 Version-1-Daten laden ohne Fehler, alte Trainings erhalten');
   await p2.goto(URL + '#/fortschritt'); await p2.waitForSelector('.prow');
   ok(await p2.locator('h2', { hasText: 'Weitere Übungen' }).count() === 1, '8 Alte Übungen bleiben als „Weitere Übungen“ erreichbar');
   await p2.goto(URL + '#/fortschritt/uebung/latziehen'); await p2.waitForSelector('.hist');

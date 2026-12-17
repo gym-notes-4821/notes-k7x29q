@@ -267,6 +267,7 @@ function freshDb(keepDropped) {
     altInStartPlan(d, ['squats', 'kreuzheben']);
     for (const [o, n] of REPLACED.concat([['butterfly mit kurzhanteln', 'Butterfly am Turm']])) { replaceInStartPlan(d, o, n); const b = d.sessions[0].exercises.find(x => x.key === o); if (b) Object.assign(b, { name: n, key: normKey(n), guide: null, perDumbbell: false, sets: b.sets.map(() => ({ w: null, r: null })) }); }
     daysInStartPlan(d);
+    shoulderEveryDay(d);
   }
   return d;
 }
@@ -353,6 +354,22 @@ function daysInStartPlan(d) {
   sq.altVar = 'tag1'; dl.altVar = 'tag2';
   plan.exercises.forEach(e => { if (e.group) { e.alt = sq.alt; e.altVar = e.group === groups[0] ? 'tag1' : 'tag2'; } });
 }
+/** Supersätze der beiden Tage zu einem zusammenlegen; die Seitheben-Übungen kommen an beiden Tagen dran. */
+const SS_DAYS = [['bizepscurls', 'tag1'], ['hammercurls', 'tag2'], ['trizeps am turm 1', 'tag1'], ['trizeps am turm 2', 'tag2'],
+  ['seitheben', null], ['vorgebeugtes seitheben', null], ['crunches auf dem boden', 'tag1'], ['seitbeugen mit kurzhantel', 'tag2']];
+function shoulderEveryDay(d) {
+  const plan = d.plans.find(p => p.id === START_PLAN_ID);
+  if (!plan) return;
+  const members = SS_DAYS.map(([k]) => plan.exercises.find(e => sameKeyIn(d, normKey(e.name), k)));
+  if (members.some(m => !m || !m.group)) return; // umgebaut – nicht anfassen
+  const sq = plan.exercises.find(e => e.altVar === 'tag1' && !e.group);
+  if (!sq || members.some((m, i) => SS_DAYS[i][1] && m.altVar !== SS_DAYS[i][1])) return; // Trainingstage fehlen
+  const at = Math.min(...members.map(m => plan.exercises.indexOf(m)));
+  const before = plan.exercises.filter((e, i) => i < at && !members.includes(e)), after = plan.exercises.filter((e, i) => i > at && !members.includes(e));
+  members.forEach((m, i) => { m.group = 'A'; m.alt = SS_DAYS[i][1] ? sq.alt : null; m.altVar = SS_DAYS[i][1]; });
+  plan.exercises = before.concat(members, after);
+  normalizeGroups(plan); unifyGroupRest(plan.exercises);
+}
 /** Schlüsselvergleich während der Migration (d ist dort noch nicht als db gesetzt). */
 function sameKeyIn(d, a, b) {
   const r = d.renames || {}, c = k => { const seen = new Set(); while (r[k] && !seen.has(k)) { seen.add(k); k = r[k]; } return k; };
@@ -379,7 +396,7 @@ function renameInStartPlan(d, oldName, newName) {
   }
 }
 const validDb = d => !!d && Array.isArray(d.plans) && Array.isArray(d.sessions);
-const DATA_VERSION = 19;
+const DATA_VERSION = 20;
 /** Bringt Daten beliebiger älterer Version auf die aktuelle Version. Selbst eingetragene Trainings bleiben unverändert. */
 /** upTo: nur bis zu dieser Version migrieren (für Tests einzelner Schritte). */
 function migrate(input, upTo = DATA_VERSION) {
@@ -598,6 +615,11 @@ function migrate(input, upTo = DATA_VERSION) {
     daysInStartPlan(d);
     replaceInStartPlan(d, 'butterfly mit kurzhanteln', 'Butterfly am Turm');
     d.version = 19;
+  }
+  if (d.version < 20 && 20 <= upTo) {
+    // Version 20: ein Supersatz – Arme und Bauch wechseln mit dem Tag, Seitheben und vorgebeugtes Seitheben in jedem Training
+    shoulderEveryDay(d);
+    d.version = 20;
   }
   if (!d.plans.some(p => p.id === d.activePlanId)) d.activePlanId = d.plans[0] ? d.plans[0].id : null;
   return d;

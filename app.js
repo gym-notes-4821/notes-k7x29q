@@ -512,12 +512,17 @@ function prevCellFor(i, j, p) {
 }
 /** Wechselübung (z. B. Squats ↔ Kreuzheben): Hinweis und – solange nichts eingetragen ist – Tausch. */
 /** Kurzname einer Wechsel-Variante, z. B. „Kreuzheben + Supersatz B“. */
-const variantLabel = v => [...v.filter(e => !e.group).map(e => e.name), ...[...new Set(v.filter(e => e.group).map(e => e.group))].map(g => `Supersatz ${g}`)].join(' + ');
+/** Bezeichnung einer Wechsel-Variante. Ein Supersatz, der nur teilweise zur Variante gehört, wird über seine Übungen benannt. */
+const variantLabel = (v, plan) => {
+  const gs = [...new Set(v.filter(e => e.group).map(e => e.group))];
+  const part = g => plan && plan.exercises.some(x => x.group === g && !v.includes(x));
+  return [...v.filter(e => !e.group).map(e => e.name), ...gs.map(g => part(g) ? v.filter(e => e.group === g).map(e => e.name).join(', ') : `Supersatz ${g}`)].join(' + ');
+};
 /** Wechselübung (z. B. Squat-Tag ↔ Kreuzheben-Tag): Hinweis und – solange nichts eingetragen ist – Tausch. */
 function altLine(s, ex, i) {
   const plan = ex.alt && getPlan(s.planId), next = plan && L.altNext(plan, ex);
   if (!next || next.some(e => e.name === ex.name)) return '';
-  const label = variantLabel(next);
+  const label = variantLabel(next, plan);
   const mine = s.exercises.filter(x => x.alt && x.alt === ex.alt);
   if (s.status === 'active' && !mine.some(x => x.sets.some(y => y.r != null)))
     return `<button class="alt-line" data-act="alt-switch" data-ex="${i}">${icon('swap')}<span>Heute lieber <b>${esc(label)}</b>? Antippen zum Tauschen</span></button>`;
@@ -1050,9 +1055,11 @@ function viewPlans() {
 }
 function planExRow(p, e, idx, inGroup, first, last, canLink) {
   const info = [`${e.sets} Sätze`, `${L.repRange(e).join('–')} Wdh.`, e.guide != null ? `${fmtNum(e.guide)} kg` : null, e.perDumbbell ? 'pro Hantel' : null].filter(Boolean).join(' · ');
-  const vs = e.alt && !e.group && L.altVariants(p)[e.alt];
-  const partner = vs ? vs.filter(v => !v.includes(e)).map(variantLabel).join(', ') : '';
-  return `<div class="plan-ex"><a class="info" href="#/plan/${p.id}/uebung/${e.id}"><b>${esc(e.name)}</b><span class="muted small">${info}</span>${partner ? `<span class="alt-tag">${icon('swap')}im Wechsel mit ${esc(partner)}</span>` : ''}</a>
+  const vs = e.alt && L.altVariants(p)[e.alt], own = vs && vs.find(v => v.includes(e));
+  const mixed = e.group && p.exercises.some(x => x.group === e.group && (x.alt || null) + (x.altVar || '') !== (e.alt || null) + (e.altVar || ''));
+  const partner = vs && !e.group ? 'im Wechsel mit ' + vs.filter(v => !v.includes(e)).map(v => variantLabel(v, p)).join(', ')
+    : vs && mixed ? 'nur mit ' + (own.filter(x => !x.group).map(x => x.name).join(', ') || 'diesem Tag') : '';
+  return `<div class="plan-ex"><a class="info" href="#/plan/${p.id}/uebung/${e.id}"><b>${esc(e.name)}</b><span class="muted small">${info}</span>${partner ? `<span class="alt-tag">${icon('swap')}${esc(partner)}</span>` : ''}</a>
     <button class="btn-icon" data-act="${inGroup ? 'move-in' : 'move-block'}" data-idx="${idx}" data-d="-1" ${first ? 'disabled' : ''} aria-label="nach oben">${icon('up')}</button>
     <button class="btn-icon" data-act="${inGroup ? 'move-in' : 'move-block'}" data-idx="${idx}" data-d="1" ${last ? 'disabled' : ''} aria-label="nach unten">${icon('down')}</button>
     ${!inGroup ? `<button class="btn-icon" data-act="link" data-idx="${idx}" ${canLink ? '' : 'disabled'} aria-label="Mit nächster Übung als Supersatz verbinden" title="Mit nächster Übung als Supersatz verbinden">${icon('link')}</button>` : ''}</div>`;
@@ -1065,7 +1072,8 @@ function viewPlanEdit(id) {
     <h2>Übungen</h2><p class="muted small help-icons">${icon('up')}${icon('down')} ändert die Reihenfolge · ${icon('link')} verbindet eine Übung mit der nächsten zu einem Supersatz.</p><div class="card">`;
   bl.forEach((b, bi) => {
     if (b.group) {
-      const ge = b.items[0].ex, gv = ge.alt && L.altVariants(p)[ge.alt], own = gv && gv.find(v => v.includes(ge));
+      const vars = new Set(b.items.map(it => it.ex.alt ? it.ex.alt + '|' + (it.ex.altVar || it.ex.id) : '-'));
+      const ge = b.items[0].ex, own = vars.size === 1 && ge.alt && (L.altVariants(p)[ge.alt] || []).find(v => v.includes(ge));
       const dayTag = own ? `<span class="alt-tag">${icon('swap')}nur mit ${esc(own.filter(e => !e.group).map(e => e.name).join(', ') || 'diesem Tag')}</span>` : '';
       h += `<div class="plan-group"><div class="plan-group-head"><b class="spacer">Supersatz ${esc(b.group)}${dayTag}</b>
         <button class="btn-icon" data-act="move-block" data-idx="${b.items[0].idx}" data-d="-1" ${bi === 0 ? 'disabled' : ''} aria-label="Supersatz nach oben">${icon('up')}</button>
@@ -1102,7 +1110,7 @@ function viewSlotEdit(pid, eid) {
       <option value="">Kein Supersatz (Einzelübung)</option>
       ${groups.map(g => `<option value="${esc(g)}" ${e.group === g ? 'selected' : ''}>Supersatz ${esc(g)}</option>`).join('')}</select></label>
     ${e.altVar ? `<label class="field"><span>Trainingstage im Wechsel</span><select data-slot="alt">
-      <option value="keep" selected>Ja – ${esc(variantLabel((L.altVariants(p)[e.alt] || []).find(v => v.includes(e)) || [e]))}</option>
+      <option value="keep" selected>Ja – ${esc(variantLabel((L.altVariants(p)[e.alt] || []).find(v => v.includes(e)) || [e], p))}</option>
       <option value="">Nein – Wechsel für alle Übungen auflösen</option></select></label>` : `<label class="field"><span>Im Wechsel mit (pro Training kommt nur eine der beiden dran)</span><select data-slot="alt">
       <option value="">Nein – in jedem Training</option>
       ${p.exercises.filter(x => x !== e && !x.group && (!x.alt || x.alt === e.alt || !L.altGroups(p)[x.alt])).map(x => `<option value="${esc(x.id)}" ${e.alt && x.alt === e.alt ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>`}
@@ -1296,7 +1304,7 @@ $app.addEventListener('click', ev => {
     }
     case 'alt-switch': {
       const nx = L.switchAlt(s, +b.dataset.ex, getPlan(s.planId));
-      if (nx) { save(); rerenderKeepScroll(); toast(`Heute ${variantLabel(nx)}`); }
+      if (nx) { save(); rerenderKeepScroll(); toast(`Heute ${variantLabel(nx, getPlan(s.planId))}`); }
       break;
     }
     case 'take-all': fillFromPrev(s, +b.dataset.ex); save(); rerenderKeepScroll(); toast('Werte vom letzten Mal übernommen'); break;

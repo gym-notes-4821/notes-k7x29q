@@ -53,8 +53,8 @@ const STORE = 'trainingsapp.v1';
       const ex = d.plans[0].exercises, sse = ss.map(([n, g]) => Object.assign(ex.find(e => e.name === n), { group: g }));
       d.plans[0].exercises = [...ex.filter(e => !sse.includes(e)), ...sse];
       // bisheriger Butterfly mit Kurzhanteln (Startwerte 12,5 kg) – die folgenden Tests nutzen ihn als Beispiel
-      const bf = d.plans[0].exercises.find(e => e.name === 'Butterfly am Turm'); Object.assign(bf, { name: 'Butterfly mit Kurzhanteln', guide: 12.5, perDumbbell: true, repMin: 10, repMax: 15 });
-      const bb = d.sessions[0].exercises.find(e => e.name === 'Butterfly am Turm'); Object.assign(bb, { name: 'Butterfly mit Kurzhanteln', key: 'butterfly mit kurzhanteln', guide: 12.5, perDumbbell: true, sets: [12, 11, 9].map(r => ({ w: 12.5, r })) }); localStorage.setItem(k, JSON.stringify(d)); }, STORE);
+      const bf = d.plans[0].exercises.find(e => e.name === 'Schrägbankdrücken mit Kurzhanteln'); Object.assign(bf, { name: 'Butterfly mit Kurzhanteln', guide: 12.5, perDumbbell: true, repMin: 10, repMax: 15, rest: 60 });
+      const bb = d.sessions[0].exercises.find(e => e.name === 'Schrägbankdrücken mit Kurzhanteln'); Object.assign(bb, { name: 'Butterfly mit Kurzhanteln', key: 'butterfly mit kurzhanteln', guide: 12.5, perDumbbell: true, sets: [12, 11, 9].map(r => ({ w: 12.5, r })) }); localStorage.setItem(k, JSON.stringify(d)); }, STORE);
     await go(''); await page.reload(); }
   await page.click('.tile >> text=Trainingspläne'); await page.waitForSelector('.plan-card');
   ok(await page.locator('.topbar .back').count() === 1, '1 Zurück-Button vorhanden');
@@ -447,7 +447,7 @@ const STORE = 'trainingsapp.v1';
   await p2.evaluate(([k, d]) => localStorage.setItem(k, JSON.stringify(d)), [STORE, v1]);
   await p2.reload(); await p2.waitForSelector('.tile');
   const d2 = await p2.evaluate(k => JSON.parse(localStorage.getItem(k)), STORE);
-  ok(err2 === 0 && d2.version === 20 && d2.sessions.some(s => s.id === 'old1'), '8 Version-1-Daten laden ohne Fehler, alte Trainings erhalten');
+  ok(err2 === 0 && d2.version === 21 && d2.sessions.some(s => s.id === 'old1'), '8 Version-1-Daten laden ohne Fehler, alte Trainings erhalten');
   await p2.goto(URL + '#/fortschritt'); await p2.waitForSelector('.prow');
   ok(await p2.locator('h2', { hasText: 'Weitere Übungen' }).count() === 1, '8 Alte Übungen bleiben als „Weitere Übungen“ erreichbar');
   await p2.goto(URL + '#/fortschritt/uebung/latziehen'); await p2.waitForSelector('.hist');

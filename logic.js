@@ -265,13 +265,14 @@ function freshDb(keepDropped) {
   if (!keepDropped) {
     for (const k of DROPPED) { dropFromStartPlan(d, k); d.sessions[0].exercises = d.sessions[0].exercises.filter(e => e.key !== k); }
     altInStartPlan(d, ['squats', 'kreuzheben']);
-    for (const [o, n] of REPLACED.concat([['butterfly mit kurzhanteln', 'Butterfly am Turm']])) { replaceInStartPlan(d, o, n); const b = d.sessions[0].exercises.find(x => x.key === o); if (b) Object.assign(b, { name: n, key: normKey(n), guide: null, perDumbbell: false, sets: b.sets.map(() => ({ w: null, r: null })) }); }
+    for (const [o, n, pd] of REPLACED.concat([['butterfly mit kurzhanteln', INCLINE, true]])) { replaceInStartPlan(d, o, n, !!pd); const b = d.sessions[0].exercises.find(x => x.key === o); if (b) Object.assign(b, { name: n, key: normKey(n), guide: null, perDumbbell: !!pd, sets: b.sets.map(() => ({ w: null, r: null })) }); }
     daysInStartPlan(d);
     shoulderEveryDay(d);
   }
   return d;
 }
 const DROPPED = ['schulterdrücken'];
+const INCLINE = 'Schrägbankdrücken mit Kurzhanteln';
 
 /* ---------------- Migration ---------------- */
 /**
@@ -327,12 +328,13 @@ const REPLACED = [['crunches am kabelzug', 'Crunches auf dem Boden'], ['seitlich
  * Ersetzt eine Übung im Standardplan durch eine andere (Platz, Supersatz, Sätze und Pause bleiben).
  * Abgeschlossene Trainings bleiben unverändert; ein offenes Training übernimmt sie, solange dort für die Übung nichts eingetragen ist.
  */
-function replaceInStartPlan(d, oldKey, newName) {
+function replaceInStartPlan(d, oldKey, newName, perDumbbell = false) {
   const plan = d.plans.find(p => p.id === START_PLAN_ID);
   if (!plan || plan.exercises.some(e => normKey(e.name) === normKey(newName))) return;
   const e = plan.exercises.find(x => sameKeyIn(d, normKey(x.name), oldKey));
   if (!e) return;
-  e.name = newName; e.guide = null; e.perDumbbell = false;
+  e.name = newName; e.guide = null; e.perDumbbell = perDumbbell;
+  if (!e.group) e.rest = defaultRest(newName);
   [e.repMin, e.repMax] = defaultReps(newName);
   for (const s of d.sessions) {
     if (s.status !== 'active' || s.planId !== START_PLAN_ID) continue;
@@ -396,7 +398,7 @@ function renameInStartPlan(d, oldName, newName) {
   }
 }
 const validDb = d => !!d && Array.isArray(d.plans) && Array.isArray(d.sessions);
-const DATA_VERSION = 20;
+const DATA_VERSION = 21;
 /** Bringt Daten beliebiger älterer Version auf die aktuelle Version. Selbst eingetragene Trainings bleiben unverändert. */
 /** upTo: nur bis zu dieser Version migrieren (für Tests einzelner Schritte). */
 function migrate(input, upTo = DATA_VERSION) {
@@ -620,6 +622,11 @@ function migrate(input, upTo = DATA_VERSION) {
     // Version 20: ein Supersatz – Arme und Bauch wechseln mit dem Tag, Seitheben und vorgebeugtes Seitheben in jedem Training
     shoulderEveryDay(d);
     d.version = 20;
+  }
+  if (d.version < 21 && 21 <= upTo) {
+    // Version 21: Butterfly gestrichen, dafür Schrägbankdrücken mit Kurzhanteln
+    replaceInStartPlan(d, 'butterfly am turm', INCLINE, true);
+    d.version = 21;
   }
   if (!d.plans.some(p => p.id === d.activePlanId)) d.activePlanId = d.plans[0] ? d.plans[0].id : null;
   return d;
@@ -1166,8 +1173,13 @@ function maxTestState(ex) {
   return { result, done, next, msg, attempts: att.length };
 }
 /** Test in der Reihenfolge des Trainingsplans – vertraut und vergleichbar mit den Trainingswerten. */
+/** Übungen für den Test: je Kategorie nur die erste im Plan (z. B. Bankdrücken, nicht zusätzlich Schrägbankdrücken). */
+function maxExercises(plan) {
+  const seen = new Set();
+  return plan.exercises.filter(e => { const c = maxCategory(e.name); if (c < 0 || seen.has(c)) return false; seen.add(c); return true; });
+}
 function newMaxTest(plan, date) {
-  const exs = plan.exercises.filter(e => maxCategory(e.name) >= 0);
+  const exs = maxExercises(plan);
   return { id: uid(), planId: plan.id, date: date || todayISO(), createdAt: Date.now(), status: 'active',
     exercises: exs.map(e => ({ name: e.name, key: normKey(e.name), perDumbbell: !!e.perDumbbell, attempts: [], warmDone: [], skipped: false })) };
 }
@@ -1436,7 +1448,7 @@ const api = {
   DEFAULT_REPS, defaultReps, repRange, progression, suggestIncrease,
   EXPERIENCE, BODY_TYPES, weeklyCap, currentAge, latestWeight, logWeight, bmi, weightTrend, profileHints,
   PAIN_AREAS, painName, painExercises, painReport, timeOfDay, sessionScore, contextPatterns, patternText, CONTEXT,
-  altGroups, altVariants, altShare, dueAltIds, altNext, altPartner, switchAlt, setAlt, maxCategory, maxRestBefore, MAX_REPS, currentE1, maxTestPlan, maxTestState, newMaxTest, maxTestHistory, maxTestDue, MUSCLES, musclesOf, planMuscleLoad, muscleLevel, prefillWeights, isUntouched,
+  altGroups, altVariants, altShare, dueAltIds, altNext, altPartner, switchAlt, setAlt, maxCategory, maxExercises, maxRestBefore, MAX_REPS, currentE1, maxTestPlan, maxTestState, newMaxTest, maxTestHistory, maxTestDue, MUSCLES, musclesOf, planMuscleLoad, muscleLevel, prefillWeights, isUntouched,
 };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else root.Logic = api;

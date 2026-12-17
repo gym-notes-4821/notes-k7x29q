@@ -884,7 +884,7 @@ function viewMax() {
   let h = topbar('Maximalkraft');
   if (!plan) return h + '<p class="empty">Kein aktiver Plan.</p>';
   const run = (db.maxTests || []).find(t => t.status === 'active'), due = L.maxTestDue();
-  const exs = plan.exercises.filter(e => L.maxCategory(e.name) >= 0);
+  const exs = L.maxExercises(plan);
   const weeks = Math.round(due.every / 7);
   let title, sub;
   if (run) { title = 'Test läuft'; sub = `Begonnen am ${fmtDate(run.date, 'tiny')}`; }

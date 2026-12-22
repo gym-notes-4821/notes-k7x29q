@@ -83,8 +83,11 @@ const DEFAULT_REPS = {
 function defaultReps(name) {
   const n = normKey(name);
   if (DEFAULT_REPS[n]) return DEFAULT_REPS[n];
-  return /squat|kniebeuge|hackenschmidt|kreuzheben|deadlift|beinpresse|bankdrücken|bench|brustpresse|latziehen|latzug|klimmz|rudern|row|schulterdrücken|overhead|military|dips|ausfallschritt|lunge/.test(n) ? [8, 12] : [12, 15];
+  return isMainExercise(n) ? [8, 12] : [12, 15];
 }
+/** Grundübung (mehrgelenkig, schwer) – im Gegensatz zu Isolationsübungen wie Curls oder Seitheben. */
+const MAIN_RE = /squat|kniebeuge|hackenschmidt|kreuzheben|deadlift|beinpresse|bankdrücken|bench|brustpresse|latziehen|latzug|klimmz|rudern(?! aufrecht)|row|schulterdrücken|overhead|military|dips|ausfallschritt|lunge/;
+const isMainExercise = name => MAIN_RE.test(normKey(name));
 const repRange = ex => [ex.repMin ?? defaultReps(ex.name)[0], ex.repMax ?? defaultReps(ex.name)[1]];
 /**
  * Doppelte Progression: Alle Arbeitssätze am oberen Ende → nächstes Mal mehr Gewicht.
@@ -129,11 +132,11 @@ function unifyGroupRest(exs) {
  */
 function restAfter(session, i, j) {
   const ex = session.exercises[i];
-  if (!ex || !ex.sets[j] || !isValidSet(ex.sets[j])) return null;
+  if (!ex || !ex.sets[j] || !isDoneSet(ex.sets[j])) return null;
   if (ex.sets[j].warm) return Math.min(60, restOf(ex)); // nach dem Aufwärmsatz reicht eine kurze Pause
   if (!ex.group) return restOf(ex);
   const members = session.exercises.filter(e => e.group === ex.group && !e.skipped);
-  if (!members.filter(e => e.sets[j]).every(e => isValidSet(e.sets[j]))) return null;
+  if (!members.filter(e => e.sets[j]).every(e => isDoneSet(e.sets[j]))) return null;
   return Math.max(...members.map(restOf));
 }
 function defaultPlan() {
@@ -693,6 +696,8 @@ function renameExercise(oldName, newName) {
 const sessionOrder = (a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : (a.createdAt - b.createdAt);
 const doneSessions = () => db.sessions.filter(s => s.status === 'done').sort(sessionOrder);
 const isValidSet = s => s.w != null && s.r != null && s.r > 0 && !Number.isNaN(s.w);
+/** Satz gemacht (Wiederholungen eingetragen) – auch ohne Gewicht, z. B. Crunches ohne Scheibe. Startet die Pause. */
+const isDoneSet = s => s.r != null && s.r > 0;
 /** Arbeitssatz: vollständig eingetragen und kein Aufwärmsatz. Nur Arbeitssätze zählen für Vergleich, Rekorde und Prognose. */
 const isWorkSet = s => isValidSet(s) && !s.warm;
 const validSets = ex => (!ex || ex.skipped) ? [] : ex.sets.filter(isWorkSet);
@@ -1345,15 +1350,17 @@ function estimateMinutes(plan) {
 }
 /** Gesamtbewertung für den Coach. */
 function coachReport(plan, refISO = todayISO()) {
-  const exercises = plan.exercises.map(e => {
+  const all = plan.exercises.map(e => {
     const key = normKey(e.name), st = exerciseState(key), fh = feelHint(key);
     const f = recentFeels(key).filter(Boolean), nb = f.filter(x => x === 'bad').length, ng = f.filter(x => x === 'good').length;
     const feelTrend = nb > ng ? 'bad' : ng > nb ? 'good' : null;
     const issue = ['stagnant', 'down'].includes(st.state) || (!!fh && fh.type === 'bad');
     const hh = exerciseHistory(key), prog = hh.length ? progression(hh[hh.length - 1].sets, repRange(e)) : null;
     return { name: e.name, id: e.id, key, ...st, feel: fh, feelTrend, issue, prog, range: repRange(e), perDumbbell: !!e.perDumbbell,
-      alternatives: issue ? alternativesFor(e.name) : [], tips: issue ? coachTips(['stagnant', 'down'].includes(st.state) ? st.state : 'down', feelTrend) : [] };
+      alternatives: issue ? alternativesFor(e.name) : [], tips: issue ? coachTips(['stagnant', 'down'].includes(st.state) ? st.state : 'down', feelTrend) : [], main: isMainExercise(e.name) };
   });
+  // Bewertet werden nur die Grundübungen; Isolationsübungen bekommen nur Gewichtshinweise
+  const exercises = all.some(x => x.main) ? all.filter(x => x.main) : all, others = all.filter(x => !exercises.includes(x));
   // Drücken/Ziehen nach Hauptmuskeln
   let push = 0, pull = 0;
   for (const e of plan.exercises) {
@@ -1368,7 +1375,7 @@ function coachReport(plan, refISO = todayISO()) {
   const weeks = [0, 1, 2, 3].map(k => weekCount(addDaysISO(refISO, -7 * k))).reverse();
   const goal = (db.settings && db.settings.weeklyGoal) || 3;
   const count = st => exercises.filter(x => x.state === st).length;
-  return { exercises, push, pull, weak, minutes: estimateMinutes(plan), weeks, goal,
+  return { exercises, others, push, pull, weak, minutes: estimateMinutes(plan), weeks, goal,
     counts: { up: count('up'), ok: count('ok'), stagnant: count('stagnant'), down: count('down'), few: count('few'),
       issues: exercises.filter(x => x.issue).length, feelBad: exercises.filter(x => x.feel && x.feel.type === 'bad').length,
       ready: exercises.filter(x => x.feel && x.feel.type === 'ready').length } };
@@ -1476,9 +1483,9 @@ const api = {
   START_PLAN_ID, START_VALUES, DATA_VERSION, defaultRest, restOf, restAfter, unifyGroupRest, mkPlanEx, defaultPlan, snapshotEx, newSession, baselineSession, freshDb, validDb, migrate,
   setDb, getDb, canon, sameEx, renameExercise, sessionOrder, doneSessions, isValidSet, validSets, bestE1, bestSetByE1, exerciseHistory, previousEntry,
   rankSets, cmpPair, compareSets, diffText, explain, trendFor, analyzeExercise, latestProgress, planProgress,
-  forecastFor, forecastText, planForecast, blocks, normalizeGroups, MAX_WEEKLY, TAU_WEEKS, effWeeks, isWorkSet,
+  forecastFor, forecastText, planForecast, blocks, normalizeGroups, MAX_WEEKLY, TAU_WEEKS, effWeeks, isWorkSet, isDoneSet,
   recordsFor, sessionStats, shortDelta, weekCount, noteFor, setNote,
-  ALTERNATIVES, alternativesFor, exerciseState, coachReport, estimateMinutes, swapExercise, coachTips,
+  ALTERNATIVES, alternativesFor, isMainExercise, exerciseState, coachReport, estimateMinutes, swapExercise, coachTips,
   FEELS, recentFeels, feelHint, dayFeel,
   musclesInSession, recentCheckins, pumpStats, checkinTrend, pumpTip, muscleName,
   DEFAULT_REPS, defaultReps, repRange, progression, suggestIncrease,

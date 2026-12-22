@@ -971,5 +971,35 @@ test('Aufwärmsatz mit 50 % bei den ersten drei Übungen; Schrägbankdrücken mi
   assert.ok(!d.sessions.find(s => s.id === open.id).exercises.some(e => e.sets.some(x => x.warm)), 'offenes Training unverändert');
   assert.deepStrictEqual(JSON.stringify(L.migrate(d).plans), JSON.stringify(d.plans), 'wiederholbar');
 });
+test('Squat- und Kreuzheben-Tag: gemeinsame Übungen übernehmen die Werte vom direkt letzten Training', () => {
+  const db = L.freshDb(); L.setDb(db); const p = db.plans[0]; let t = Date.now();
+  const train = (kg) => { const s0 = L.newSession(p, today); s0.createdAt = ++t; const s = L.prefillWeights(s0); db.sessions.push(s);
+    const before = Object.fromEntries(s.exercises.map(e => [e.name, e.sets.filter(x => !x.warm).map(x => x.w)]));
+    s.exercises.forEach(e => e.sets.forEach(x => { if (!x.warm) x.w = kg[e.name] ?? x.w ?? 5; x.r = 10; })); s.status = 'done'; return before; };
+  train({ 'Latziehen': 50, 'Seitheben': 6, 'Squats': 60, 'Bizepscurls': 13 });          // Squat-Tag
+  const b2 = train({ 'Latziehen': 52.5, 'Seitheben': 7, 'Kreuzheben': 80 });              // Kreuzheben-Tag
+  assert.deepStrictEqual(b2['Latziehen'], [50, 50, 50], 'Latziehen vom Squat-Tag');
+  assert.deepStrictEqual(b2['Seitheben'], [6, 6], 'Seitheben vom Squat-Tag');
+  const b3 = train({});                                                                     // wieder Squat-Tag
+  assert.deepStrictEqual(b3['Latziehen'], [52.5, 52.5, 52.5], 'Latziehen vom Kreuzheben-Tag');
+  assert.deepStrictEqual(b3['Seitheben'], [7, 7]);
+  assert.deepStrictEqual(b3['Squats'], [60, 60, 60], 'Squats vom letzten Squat-Tag');
+  assert.deepStrictEqual(b3['Bizepscurls'], [13, 13], 'Bizeps vom letzten Squat-Tag');
+});
+test('Supersatz: Pause startet nach der Runde, auch wenn eine Übung ohne Gewicht gemacht wird', () => {
+  const db = L.freshDb(); L.setDb(db);
+  const s = L.prefillWeights(L.newSession(db.plans[0], today));
+  const idx = s.exercises.map((e, i) => e.group ? i : -1).filter(i => i >= 0);
+  assert.ok(s.exercises.some(e => e.group && e.sets[0].w == null), 'Übung ohne Gewicht im Supersatz');
+  idx.forEach((i, k) => { s.exercises[i].sets[0].r = 12; if (k < idx.length - 1) assert.strictEqual(L.restAfter(s, i, 0), null, 'mitten in der Runde keine Pause'); });
+  assert.strictEqual(L.restAfter(s, idx[idx.length - 1], 0), 60, 'nach der Runde 60 s');
+});
+test('Coach bewertet nur Grundübungen', () => {
+  const db = L.freshDb(); L.setDb(db);
+  const r = L.coachReport(db.plans[0]);
+  assert.deepStrictEqual(r.exercises.map(e => e.name), ['Squats', 'Kreuzheben', 'Latziehen', 'Bankdrücken mit Kurzhanteln', 'Rudern sitzend', 'Schrägbankdrücken mit Kurzhanteln']);
+  assert.ok(r.others.some(e => e.name === 'Seitheben') && r.others.every(e => !e.main));
+  assert.ok(!L.isMainExercise('Rudern aufrecht') && L.isMainExercise('Rudern sitzend') && !L.isMainExercise('Bizepscurls'));
+});
 console.log(`\n${passed} bestanden, ${failed} fehlgeschlagen`);
 process.exit(failed ? 1 : 0);

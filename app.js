@@ -784,7 +784,7 @@ function viewCoach() {
   else if (c.stagnant) { head = `${c.stagnant} ${c.stagnant === 1 ? 'Übung stagniert' : 'Übungen stagnieren'}`; sub = 'Der Rest läuft. Zeit für einen neuen Reiz bei diesen Übungen.'; cls = 'same'; }
   else if (c.feelBad) { head = `${c.feelBad} ${c.feelBad === 1 ? 'Übung fühlt' : 'Übungen fühlen'} sich oft schlecht an`; sub = 'Die Zahlen sind noch okay – aber dein Gefühl sagt etwas anderes. Schau dir die Hinweise an.'; cls = 'down'; }
   else { head = 'Starke Entwicklung 💪'; sub = 'Keine Übung stagniert oder wird schwächer. Weiter so!'; cls = 'up'; }
-  h += `<p class="muted small">Plan: <b>${esc(plan.name)}</b> · bewertet aus deinen bisherigen Trainings</p>
+  h += `<p class="muted small">Plan: <b>${esc(plan.name)}</b> · bewertet werden die Grundübungen${r.others.length ? ` (${r.exercises.length}), nicht die Isolationsübungen` : ''}</p>
     <div class="coach-hero s-${cls}"><div class="ch-title">${head}</div><div class="ch-sub">${sub}</div>
     <div class="ch-stats"><span class="s-up">${icon('stUp')}${c.up} steigend</span><span class="s-same">${icon('stSame')}${c.ok + c.stagnant} gleich</span><span class="s-down">${icon('stDown')}${c.down} schwächer</span></div></div>`;
   if (pains.length) {
@@ -1176,13 +1176,13 @@ $app.addEventListener('input', ev => {
     const s = currentSession(); if (!s) return;
     const i = +t.dataset.ex, j = +t.dataset.set, set = s.exercises[i].sets[j];
     const v = t.dataset.f === 'w' ? parseNum(t.value) : parseInt0(t.value);
-    const wasValid = isValidSet(set);
+    const wasValid = isValidSet(set), wasDone = L.isDoneSet(set);
     t.classList.toggle('invalid', Number.isNaN(v));
     set[t.dataset.f] = Number.isNaN(v) ? null : v;
     if (!wasValid && isValidSet(set) && !s.startedAt && s.status === 'active') s.startedAt = Date.now();
     save(); markRow(i, j); refreshFeel(s, i);
     { const st = document.getElementById('wk-stats'); if (st) st.innerHTML = liveStats(s); }
-    if (!wasValid) Rest.afterSet(s, i, j, t);
+    if (!wasDone) Rest.afterSet(s, i, j, t);
     // Kurzer Weg: nach vollständiger Wiederholungszahl ins nächste Feld springen
     if (t.dataset.f === 'r' && v != null && !Number.isNaN(v) && (t.value.length >= 2 || v >= 4)) focusNext(t);
     return;
@@ -1300,10 +1300,10 @@ $app.addEventListener('click', ev => {
   switch (act) {
     case 'take': {
       const i = +b.dataset.ex, j = +b.dataset.set, set = ex.sets[j];
-      const wasValid = isValidSet(set);
+      const wasDone = L.isDoneSet(set);
       set.w = parseFloat(b.dataset.w); set.r = parseInt(b.dataset.r, 10);
       setInput(i, j, 'w', set.w); setInput(i, j, 'r', set.r); save(); markRow(i, j); refreshFeel(s, i);
-      if (!wasValid) Rest.afterSet(s, i, j, inputEl(i, j, 'r'));
+      if (!wasDone) Rest.afterSet(s, i, j, inputEl(i, j, 'r'));
       break;
     }
     case 'alt-switch': {
